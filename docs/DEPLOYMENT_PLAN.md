@@ -10,6 +10,10 @@ persistent storage.
 This plan intentionally excludes Kubernetes, microservices, complex auth, forecasting, and paid
 infrastructure.
 
+For Vercel, `pyproject.toml` explicitly sets `tool.vercel.entrypoint` to
+`sqlsense.api.main:app`. This points its Python runtime at the FastAPI application in the nested
+package instead of relying on default root-level entrypoint discovery.
+
 ## 2. Environment layers
 
 ### Local development

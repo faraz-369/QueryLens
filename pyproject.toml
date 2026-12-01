@@ -28,5 +28,8 @@ addopts = "-ra"
 line-length = 100
 target-version = "py311"
 
+[tool.vercel]
+entrypoint = "sqlsense.api.main:app"
+
 [tool.setuptools.packages.find]
 include = ["sqlsense*"]
