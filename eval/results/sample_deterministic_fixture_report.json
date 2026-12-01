@@ -1,0 +1,215 @@
+{
+  "timestamp_utc": "2026-12-01T12:56:48.269992+00:00",
+  "mode": "deterministic_fixture_coverage",
+  "provider": "deterministic_fixture",
+  "model": null,
+  "prompt_version": "planner-v1",
+  "dataset_version": "chinook-golden-v1",
+  "dataset_sha256": "ce13eb6e14c61b99a51215a6e98e82ddb48e1c75e4edb7887206647b2b0a6aad",
+  "database_engine": "sqlite",
+  "warning": "Fixture coverage is not an LLM accuracy measurement.",
+  "dataset_size": 22,
+  "passed": 22,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "categories": {
+    "aggregation": {
+      "passed": 6,
+      "total": 6
+    },
+    "ambiguous": {
+      "passed": 2,
+      "total": 2
+    },
+    "join": {
+      "passed": 6,
+      "total": 6
+    },
+    "nested": {
+      "passed": 2,
+      "total": 2
+    },
+    "simple_lookup": {
+      "passed": 6,
+      "total": 6
+    }
+  },
+  "results": [
+    {
+      "id": "gs_001",
+      "category": "simple_lookup",
+      "passed": true,
+      "predicted_sql": "SELECT title FROM album ORDER BY title LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 4.83
+    },
+    {
+      "id": "gs_002",
+      "category": "simple_lookup",
+      "passed": true,
+      "predicted_sql": "SELECT name FROM artist ORDER BY name LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 0.75
+    },
+    {
+      "id": "gs_003",
+      "category": "simple_lookup",
+      "passed": true,
+      "predicted_sql": "SELECT name FROM track WHERE track_id = 10 LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.22
+    },
+    {
+      "id": "gs_004",
+      "category": "simple_lookup",
+      "passed": true,
+      "predicted_sql": "SELECT first_name, last_name FROM customer WHERE country = 'Canada' ORDER BY last_name, first_name LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.05
+    },
+    {
+      "id": "gs_005",
+      "category": "simple_lookup",
+      "passed": true,
+      "predicted_sql": "SELECT invoice_id FROM invoice WHERE total > 10 ORDER BY invoice_id LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.18
+    },
+    {
+      "id": "gs_006",
+      "category": "simple_lookup",
+      "passed": true,
+      "predicted_sql": "SELECT title FROM album WHERE title LIKE 'A%' ORDER BY title LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.49
+    },
+    {
+      "id": "gs_007",
+      "category": "aggregation",
+      "passed": true,
+      "predicted_sql": "SELECT COUNT(*) AS track_count FROM track LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 0.91
+    },
+    {
+      "id": "gs_008",
+      "category": "aggregation",
+      "passed": true,
+      "predicted_sql": "SELECT SUM(total) AS total_revenue FROM invoice LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 0.87
+    },
+    {
+      "id": "gs_009",
+      "category": "aggregation",
+      "passed": true,
+      "predicted_sql": "SELECT AVG(total) AS avg_invoice_total FROM invoice LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.17
+    },
+    {
+      "id": "gs_010",
+      "category": "aggregation",
+      "passed": true,
+      "predicted_sql": "SELECT a.artist_id, a.name, COUNT(al.album_id) AS album_count FROM artist AS a LEFT JOIN album AS al ON al.artist_id = a.artist_id GROUP BY a.artist_id, a.name ORDER BY a.name LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 2.54
+    },
+    {
+      "id": "gs_011",
+      "category": "aggregation",
+      "passed": true,
+      "predicted_sql": "SELECT al.album_id, al.title, COUNT(t.track_id) AS track_count FROM album AS al LEFT JOIN track AS t ON t.album_id = al.album_id GROUP BY al.album_id, al.title ORDER BY al.title LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 2.39
+    },
+    {
+      "id": "gs_012",
+      "category": "aggregation",
+      "passed": true,
+      "predicted_sql": "SELECT c.customer_id, c.first_name, c.last_name, SUM(i.total) AS total_spend FROM customer AS c LEFT JOIN invoice AS i ON i.customer_id = c.customer_id GROUP BY c.customer_id, c.first_name, c.last_name ORDER BY total_spend DESC, c.last_name LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 2.71
+    },
+    {
+      "id": "gs_013",
+      "category": "join",
+      "passed": true,
+      "predicted_sql": "SELECT ar.name AS artist_name, al.title AS album_title FROM album AS al JOIN artist AS ar ON ar.artist_id = al.artist_id ORDER BY ar.name, al.title LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.64
+    },
+    {
+      "id": "gs_014",
+      "category": "join",
+      "passed": true,
+      "predicted_sql": "SELECT i.invoice_id, c.first_name, c.last_name FROM invoice AS i JOIN customer AS c ON c.customer_id = i.customer_id ORDER BY i.invoice_id LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.72
+    },
+    {
+      "id": "gs_015",
+      "category": "join",
+      "passed": true,
+      "predicted_sql": "SELECT t.name AS track_name, al.title AS album_title FROM track AS t JOIN album AS al ON al.album_id = t.album_id ORDER BY al.title, t.name LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.96
+    },
+    {
+      "id": "gs_016",
+      "category": "join",
+      "passed": true,
+      "predicted_sql": "SELECT i.invoice_id, il.invoice_line_id, il.quantity, t.name AS track_name FROM invoice AS i JOIN invoice_line AS il ON il.invoice_id = i.invoice_id JOIN track AS t ON t.track_id = il.track_id ORDER BY i.invoice_id, il.invoice_line_id LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.98
+    },
+    {
+      "id": "gs_017",
+      "category": "join",
+      "passed": true,
+      "predicted_sql": "SELECT il.invoice_id, t.name AS track_name, il.quantity FROM invoice_line AS il JOIN track AS t ON t.track_id = il.track_id WHERE il.quantity > 1 ORDER BY il.invoice_id, t.name LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 2.28
+    },
+    {
+      "id": "gs_018",
+      "category": "join",
+      "passed": true,
+      "predicted_sql": "SELECT i.invoice_id, c.first_name, c.last_name, i.total FROM invoice AS i JOIN customer AS c ON c.customer_id = i.customer_id ORDER BY i.invoice_id LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 1.54
+    },
+    {
+      "id": "gs_019",
+      "category": "nested",
+      "passed": true,
+      "predicted_sql": "SELECT c.customer_id, c.first_name, c.last_name, SUM(i.total) AS total_spend FROM customer AS c JOIN invoice AS i ON i.customer_id = c.customer_id GROUP BY c.customer_id, c.first_name, c.last_name HAVING SUM(i.total) > (SELECT AVG(total) FROM invoice) ORDER BY total_spend DESC LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 3.47
+    },
+    {
+      "id": "gs_020",
+      "category": "nested",
+      "passed": true,
+      "predicted_sql": "SELECT al.album_id, al.title FROM album AS al JOIN (SELECT album_id, COUNT(*) AS track_count FROM track GROUP BY album_id) AS t ON t.album_id = al.album_id WHERE t.track_count > (SELECT AVG(track_count) FROM (SELECT album_id, COUNT(*) AS track_count FROM track GROUP BY album_id) AS sub) ORDER BY al.title LIMIT 200",
+      "failure_category": null,
+      "duration_ms": 3.42
+    },
+    {
+      "id": "gs_021",
+      "category": "ambiguous",
+      "passed": true,
+      "predicted_sql": "",
+      "failure_category": null,
+      "duration_ms": 0.01
+    },
+    {
+      "id": "gs_022",
+      "category": "ambiguous",
+      "passed": true,
+      "predicted_sql": "",
+      "failure_category": null,
+      "duration_ms": 0.0
+    }
+  ]
+}

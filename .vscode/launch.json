@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "QueryPilot API",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["sqlsense.api.main:app", "--host", "127.0.0.1", "--port", "8000"],
+      "jinja": true,
+      "env": {"DATABASE_URL": "sqlite:///./.tmp_sqlsense.db", "SQLSENSE_TEST_MODE": "1"}
+    }
+  ]
+}

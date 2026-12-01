@@ -1,0 +1,136 @@
+GOLDEN_SET_VERSION = "chinook-golden-v1"
+
+GOLDEN_SET = [
+    {
+        "id": "gs_001",
+        "question": "List the titles of all albums in the database.",
+        "gold_sql": "SELECT title FROM album ORDER BY title",
+        "category": "simple_lookup",
+    },
+    {
+        "id": "gs_002",
+        "question": "Show the names of all artists sorted alphabetically.",
+        "gold_sql": "SELECT name FROM artist ORDER BY name",
+        "category": "simple_lookup",
+    },
+    {
+        "id": "gs_003",
+        "question": "Find the track names for track_id 10.",
+        "gold_sql": "SELECT name FROM track WHERE track_id = 10",
+        "category": "simple_lookup",
+    },
+    {
+        "id": "gs_004",
+        "question": "Which customers live in Canada?",
+        "gold_sql": "SELECT first_name, last_name FROM customer WHERE country = 'Canada' ORDER BY last_name, first_name",
+        "category": "simple_lookup",
+    },
+    {
+        "id": "gs_005",
+        "question": "What are the invoice IDs for invoices over 10 dollars?",
+        "gold_sql": "SELECT invoice_id FROM invoice WHERE total > 10 ORDER BY invoice_id",
+        "category": "simple_lookup",
+    },
+    {
+        "id": "gs_006",
+        "question": "Show the album titles that begin with 'A'.",
+        "gold_sql": "SELECT title FROM album WHERE title LIKE 'A%' ORDER BY title",
+        "category": "simple_lookup",
+    },
+    {
+        "id": "gs_007",
+        "question": "How many tracks are there in the database?",
+        "gold_sql": "SELECT COUNT(*) AS track_count FROM track",
+        "category": "aggregation",
+    },
+    {
+        "id": "gs_008",
+        "question": "What is the total revenue from all invoices?",
+        "gold_sql": "SELECT SUM(total) AS total_revenue FROM invoice",
+        "category": "aggregation",
+    },
+    {
+        "id": "gs_009",
+        "question": "What is the average invoice total?",
+        "gold_sql": "SELECT AVG(total) AS avg_invoice_total FROM invoice",
+        "category": "aggregation",
+    },
+    {
+        "id": "gs_010",
+        "question": "How many albums does each artist have?",
+        "gold_sql": "SELECT a.artist_id, a.name, COUNT(al.album_id) AS album_count FROM artist a LEFT JOIN album al ON al.artist_id = a.artist_id GROUP BY a.artist_id, a.name ORDER BY a.name",
+        "category": "aggregation",
+    },
+    {
+        "id": "gs_011",
+        "question": "How many tracks are in each album?",
+        "gold_sql": "SELECT al.album_id, al.title, COUNT(t.track_id) AS track_count FROM album al LEFT JOIN track t ON t.album_id = al.album_id GROUP BY al.album_id, al.title ORDER BY al.title",
+        "category": "aggregation",
+    },
+    {
+        "id": "gs_012",
+        "question": "What is the total revenue per customer?",
+        "gold_sql": "SELECT c.customer_id, c.first_name, c.last_name, SUM(i.total) AS total_spend FROM customer c LEFT JOIN invoice i ON i.customer_id = c.customer_id GROUP BY c.customer_id, c.first_name, c.last_name ORDER BY total_spend DESC, c.last_name",
+        "category": "aggregation",
+    },
+    {
+        "id": "gs_013",
+        "question": "Show the artist name and album title for each album.",
+        "gold_sql": "SELECT ar.name AS artist_name, al.title AS album_title FROM album al JOIN artist ar ON ar.artist_id = al.artist_id ORDER BY ar.name, al.title",
+        "category": "join",
+    },
+    {
+        "id": "gs_014",
+        "question": "List invoice IDs with the customer full name for each invoice.",
+        "gold_sql": "SELECT i.invoice_id, c.first_name, c.last_name FROM invoice i JOIN customer c ON c.customer_id = i.customer_id ORDER BY i.invoice_id",
+        "category": "join",
+    },
+    {
+        "id": "gs_015",
+        "question": "Show the track names and their album titles.",
+        "gold_sql": "SELECT t.name AS track_name, al.title AS album_title FROM track t JOIN album al ON al.album_id = t.album_id ORDER BY al.title, t.name",
+        "category": "join",
+    },
+    {
+        "id": "gs_016",
+        "question": "List invoices with their line items and quantities.",
+        "gold_sql": "SELECT i.invoice_id, il.invoice_line_id, il.quantity, t.name AS track_name FROM invoice i JOIN invoice_line il ON il.invoice_id = i.invoice_id JOIN track t ON t.track_id = il.track_id ORDER BY i.invoice_id, il.invoice_line_id",
+        "category": "join",
+    },
+    {
+        "id": "gs_017",
+        "question": "List the track names for invoice lines with quantity greater than 1.",
+        "gold_sql": "SELECT il.invoice_id, t.name AS track_name, il.quantity FROM invoice_line il JOIN track t ON t.track_id = il.track_id WHERE il.quantity > 1 ORDER BY il.invoice_id, t.name",
+        "category": "join",
+    },
+    {
+        "id": "gs_018",
+        "question": "Show each invoice with the customer name and total amount.",
+        "gold_sql": "SELECT i.invoice_id, c.first_name, c.last_name, i.total FROM invoice i JOIN customer c ON c.customer_id = i.customer_id ORDER BY i.invoice_id",
+        "category": "join",
+    },
+    {
+        "id": "gs_019",
+        "question": "Which customers spent more than the average invoice total?",
+        "gold_sql": "SELECT c.customer_id, c.first_name, c.last_name, SUM(i.total) AS total_spend FROM customer c JOIN invoice i ON i.customer_id = c.customer_id GROUP BY c.customer_id, c.first_name, c.last_name HAVING SUM(i.total) > (SELECT AVG(total) FROM invoice) ORDER BY total_spend DESC",
+        "category": "nested",
+    },
+    {
+        "id": "gs_020",
+        "question": "Which albums have more tracks than the average number of tracks per album?",
+        "gold_sql": "SELECT al.album_id, al.title FROM album al JOIN (SELECT album_id, COUNT(*) AS track_count FROM track GROUP BY album_id) t ON t.album_id = al.album_id WHERE t.track_count > (SELECT AVG(track_count) FROM (SELECT album_id, COUNT(*) AS track_count FROM track GROUP BY album_id) sub) ORDER BY al.title",
+        "category": "nested",
+    },
+    {
+        "id": "gs_021",
+        "question": "Show the top selling tracks.",
+        "gold_sql": "",
+        "category": "ambiguous",
+    },
+    {
+        "id": "gs_022",
+        "question": "Which customers are the most valuable?",
+        "gold_sql": "",
+        "category": "ambiguous",
+    },
+]

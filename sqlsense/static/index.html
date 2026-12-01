@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QueryPilot — Evals-First NL-to-SQL Agent</title>
+<style>
+  :root {
+    --bg: #0a0b0f;
+    --panel: #14161d;
+    --panel-2: #191c25;
+    --border: #262a37;
+    --text: #e8eaf0;
+    --text-dim: #8b90a3;
+    --accent: #7c9fff;
+    --accent-dim: #3d4a8a;
+    --success: #4ade9e;
+    --success-bg: #10281f;
+    --error: #ff6b6b;
+    --error-bg: #2b1416;
+    --warn: #ffb454;
+    --warn-bg: #2b2210;
+    --radius: 12px;
+    --mono: 'SF Mono', Consolas, Monaco, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    background-image: radial-gradient(circle at 20% 0%, rgba(124,159,255,0.06), transparent 40%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: 40px 16px 100px;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; }
+
+  header { text-align: center; margin-bottom: 32px; }
+  .kicker {
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  header h1 {
+    font-size: 34px;
+    margin: 0 0 8px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    background: linear-gradient(135deg, #fff, #9fb4ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  header p.tagline {
+    color: var(--text-dim);
+    margin: 0 0 20px;
+    font-size: 15px;
+    max-width: 520px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .badges { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+  .badge strong { color: var(--text); font-weight: 600; }
+  .badge .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 3px var(--success-bg);
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px;
+    margin-bottom: 16px;
+  }
+
+  .ask-row { display: flex; gap: 10px; }
+  input#question {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 15px 18px;
+    border-radius: 9px;
+    font-size: 15px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input#question:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(124,159,255,0.15);
+  }
+  button#askBtn {
+    background: var(--accent);
+    color: #0a0b0f;
+    border: none;
+    padding: 0 26px;
+    border-radius: 9px;
+    font-weight: 700;
+    font-size: 15px;
+    cursor: pointer;
+    transition: opacity 0.15s, transform 0.1s;
+    min-width: 96px;
+  }
+  button#askBtn:hover:not(:disabled) { opacity: 0.9; }
+  button#askBtn:active:not(:disabled) { transform: scale(0.97); }
+  button#askBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .spinner {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border: 2px solid rgba(10,11,15,0.25);
+    border-top-color: #0a0b0f;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+    margin-right: 7px;
+  }
+  .spinner.light {
+    border: 2px solid rgba(255,255,255,0.15);
+    border-top-color: var(--accent);
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .chip {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); background: var(--panel-2); }
+
+  #results { display: none; animation: fadeIn 0.25s ease; }
+  #results.visible { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  .section-label {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    margin: 0 0 12px;
+    font-weight: 700;
+  }
+
+  pre.sql-block {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.6;
+    margin: 0;
+  }
+  .kw { color: #ff9d5c; font-weight: 600; }
+  .str { color: var(--success); }
+
+  .check-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .check-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .check-badge.ok { background: var(--success-bg); color: var(--success); border: 1px solid rgba(74,222,158,0.3); }
+  .check-badge.corrected { background: var(--warn-bg); color: var(--warn); border: 1px solid rgba(255,180,84,0.35); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .table-scroll {
+    max-height: 340px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  th {
+    background: var(--panel-2);
+    position: sticky;
+    top: 0;
+    color: var(--text-dim);
+    font-weight: 700;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+  .row-count { color: var(--text-dim); font-size: 12.5px; margin: 10px 0 0; }
+
+  .error-panel {
+    border-radius: 9px;
+    padding: 18px 20px;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .error-panel.unsafe, .error-panel.exec { background: var(--error-bg); color: #ffb0b0; border: 1px solid rgba(255,107,107,0.3); }
+  .error-panel.ambiguous { background: var(--warn-bg); color: var(--warn); border: 1px solid rgba(255,180,84,0.3); }
+  .error-panel strong { display: block; margin-bottom: 6px; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+  details.how {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 22px;
+  }
+  details.how summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 14.5px;
+    color: var(--text);
+    list-style: none;
+  }
+  details.how summary::-webkit-details-marker { display: none; }
+  details.how summary::before { content: "▸  "; color: var(--accent); }
+  details.how[open] summary::before { content: "▾  "; }
+  .flow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+    font-size: 13px;
+  }
+  .flow-step {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 9px 13px;
+    border-radius: 7px;
+    color: var(--text-dim);
+  }
+  .flow-arrow { color: var(--accent); font-weight: 700; }
+  .how-note {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .how-note b { color: var(--text); }
+
+  .loading-msg {
+    color: var(--text-dim);
+    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+  }
+
+  footer {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 12px;
+    margin-top: 30px;
+  }
+  footer a { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="kicker">AI Systems Engineering Demo</div>
+    <h1>QueryPilot</h1>
+    <p class="tagline">A natural-language-to-SQL assistant with schema discovery, AST-based query controls, bounded execution and evaluation.</p>
+    <div class="badges">
+      <span class="badge"><span class="dot"></span><strong id="modeBadge">Execution mode shown after each request</strong></span>
+      <span class="badge">Safety: <strong>SELECT-only, sqlglot-enforced</strong></span>
+      <span class="badge"><strong id="plannerBadge">Planner: not yet run</strong></span>
+    </div>
+  </header>
+
+  <div class="card">
+    <div class="ask-row">
+      <input id="question" type="text" placeholder="Ask a question about the music store database..." autocomplete="off" />
+      <button id="askBtn" onclick="askQuestion()">Ask</button>
+    </div>
+    <div class="examples" id="examples"></div>
+    <p class="row-count">Local fixture mode accepts the sample questions above. Configure a Groq API key for open-ended live-model questions.</p>
+  </div>
+
+  <div id="loadingCard" class="card" style="display:none;">
+    <div class="loading-msg"><span class="spinner light"></span> Planning SQL, validating, and executing...</div>
+  </div>
+
+  <div id="results">
+    <div class="card" id="sqlCard">
+      <p class="section-label">Generated SQL</p>
+      <pre class="sql-block" id="sqlOutput"></pre>
+    </div>
+
+    <div class="card" id="safetyCard">
+      <p class="section-label">Safety &amp; Execution</p>
+      <div class="check-row" id="checkRow"></div>
+    </div>
+
+    <div class="card" id="resultsCard">
+      <p class="section-label">Results</p>
+      <div class="table-scroll"><table id="resultsTable"></table></div>
+      <p class="row-count" id="rowCount"></p>
+    </div>
+  </div>
+
+  <div id="errorArea"></div>
+
+  <details class="how">
+    <summary>How this works — architecture</summary>
+    <div class="flow">
+      <div class="flow-step">Question</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">LLM Planner</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">Deterministic Safety Guard (sqlglot AST, SELECT-only)</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">Read-only Execution</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">Self-Correct on Error (max 2 attempts)</div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step">Answer</div>
+    </div>
+    <div class="how-note">
+      <b>Why deterministic safety, not just prompting:</b> model output is treated as untrusted input. SQLGlot parses the statement and the policy layer rejects non-SELECT statements and selected unsafe constructs. Database-level read-only permissions remain essential.<br><br>
+      <b>Why self-correction:</b> when execution fails (wrong column, bad join), the exact database error is fed back to the model for one retry, capped at 2 attempts — measured and logged, not assumed to work.<br><br>
+      <b>Local fixture mode:</b> exact sample questions use deterministic plans for repeatable local checks. This mode is not an LLM accuracy benchmark. Configure a Groq key and set SQLSENSE_TEST_MODE=0 to try live model planning.
+    </div>
+  </details>
+
+  <footer>
+    Built as an evals-first exercise in production AI system design · <a href="https://github.com/faraz-369/sqlsense" target="_blank" rel="noopener noreferrer">View source</a>
+  </footer>
+
+</div>
+
+<script>
+const EXAMPLE_QUESTIONS = [
+  "List the titles of all albums in the database.",
+  "Show the names of all artists sorted alphabetically.",
+  "How many tracks are there in the database?",
+  "Which customers spent more than the average invoice total?",
+  "Show the track names and their album titles."
+];
+
+const examplesEl = document.getElementById('examples');
+EXAMPLE_QUESTIONS.forEach(q => {
+  const chip = document.createElement('div');
+  chip.className = 'chip';
+  chip.textContent = q;
+  chip.onclick = () => { document.getElementById('question').value = q; askQuestion(); };
+  examplesEl.appendChild(chip);
+});
+
+function highlightSql(sql) {
+  const keywords = ['SELECT','FROM','WHERE','JOIN','LEFT','RIGHT','INNER','ON','GROUP BY','ORDER BY','HAVING','LIMIT','AS','AND','OR','WITH','DESC','ASC','COUNT','SUM','AVG','MAX','MIN'];
+  let escaped = sql.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  keywords.forEach(kw => {
+    const re = new RegExp('\\b' + kw + '\\b', 'gi');
+    escaped = escaped.replace(re, m => '<span class="kw">' + m + '</span>');
+  });
+  escaped = escaped.replace(/'([^']*)'/g, "<span class=\"str\">'$1'</span>");
+  return escaped;
+}
+
+function renderTable(columns, rows) {
+  const table = document.getElementById('resultsTable');
+  table.innerHTML = '';
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  columns.forEach(c => {
+    const th = document.createElement('th');
+    th.textContent = c;
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  rows.forEach(row => {
+    const tr = document.createElement('tr');
+    columns.forEach(c => {
+      const td = document.createElement('td');
+      const val = row[c];
+      td.textContent = (val !== null && val !== undefined) ? val : '—';
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+}
+
+function showError(kind, title, message) {
+  document.getElementById('results').classList.remove('visible');
+  const area = document.getElementById('errorArea');
+  area.replaceChildren();
+  const card = document.createElement('div');
+  card.className = 'card';
+  const panel = document.createElement('div');
+  panel.className = 'error-panel ' + kind;
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  const body = document.createElement('div');
+  body.textContent = Array.isArray(message) ? message.join('\n') : String(message ?? 'An unexpected error occurred.');
+  panel.append(heading, body);
+  card.appendChild(panel);
+  area.appendChild(card);
+}
+
+function clearError() {
+  document.getElementById('errorArea').innerHTML = '';
+}
+
+async function askQuestion() {
+  const question = document.getElementById('question').value.trim();
+  if (!question) return;
+
+  const btn = document.getElementById('askBtn');
+  btn.disabled = true;
+  btn.textContent = 'Asking…';
+  document.getElementById('loadingCard').style.display = 'block';
+  document.getElementById('results').classList.remove('visible');
+  clearError();
+
+  try {
+    const res = await fetch('/v1/query', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({question: question})
+    });
+
+    const data = await res.json();
+
+    if (res.status === 422) {
+      const detail = data.detail || {};
+      const clarifying = detail.clarifying_questions || [];
+      const isClarification = detail.code === 'clarification_required';
+      showError(isClarification ? 'ambiguous' : 'unsafe', isClarification ? 'Clarification Needed' : 'Query Refused', clarifying.length ? clarifying : (detail.code || 'The query could not be safely completed.'));
+      return;
+    }
+    if (res.status >= 500) {
+      showError('exec', 'Service Error', (data.detail && data.detail.code) || 'The request could not be completed. Check the server log using the request ID.');
+      return;
+    }
+    if (!res.ok) {
+      showError('exec', 'Error', JSON.stringify(data.detail || data));
+      return;
+    }
+
+    document.getElementById('sqlOutput').innerHTML = highlightSql(data.sql);
+
+    const checkRow = document.getElementById('checkRow');
+    checkRow.replaceChildren();
+    const addBadge = (label, style) => {
+      const badge = document.createElement('span');
+      badge.className = 'check-badge ' + style;
+      badge.textContent = label;
+      checkRow.appendChild(badge);
+    };
+    if (data.safety_passed) addBadge('✓ SELECT-only · safety validated', 'ok');
+    if (data.self_corrections > 0) addBadge('⟳ Self-corrected (' + data.self_corrections + ')', 'corrected');
+    addBadge('Mode: ' + data.execution_mode, 'ok');
+    document.getElementById('modeBadge').textContent = 'Mode: ' + data.execution_mode;
+    document.getElementById('plannerBadge').textContent = data.execution_mode === 'llm' ? 'Planner: live LLM' : 'Planner: deterministic fixtures';
+
+    renderTable(data.columns, data.rows);
+    document.getElementById('rowCount').textContent = data.rows.length + ' row' + (data.rows.length !== 1 ? 's' : '') + ' returned';
+
+    document.getElementById('results').classList.add('visible');
+  } catch (err) {
+    showError('exec', 'Request Failed', 'Could not reach the server: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Ask';
+    document.getElementById('loadingCard').style.display = 'none';
+  }
+}
+
+document.getElementById('question').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') askQuestion();
+});
+</script>
+</body>
+</html>
