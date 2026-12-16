@@ -7,3 +7,5 @@
 - [0005 — Discover schema from database metadata](0005-dynamic-schema-discovery.md)
 - [0006 — Label deterministic fixture evaluation honestly](0006-distinguish-fixtures-from-model-evaluation.md)
 - [0007 — Record evaluation provenance](0007-reproducible-evaluation-metadata.md)
+- [0008 — Holdout evaluation on the full dataset with a leak-free prompt](0008-holdout-evaluation-and-real-dataset.md)
+- [0009 — Schema allowlist, wider SQL policy and public-demo limits](0009-schema-allowlist-and-public-demo-limits.md)

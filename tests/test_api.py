@@ -23,3 +23,76 @@ def test_ambiguous_question_returns_clarification(tmp_path, monkeypatch):
     response = TestClient(app).post("/v1/query", json={"question": "Show the top selling tracks."})
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "clarification_required"
+
+
+def test_rate_limit_returns_429_with_retry_after(tmp_path, monkeypatch):
+    from sqlsense.api import main, rate_limit
+    monkeypatch.setenv("SQLSENSE_TEST_MODE", "1")
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'rl.db').as_posix()}")
+    monkeypatch.setattr(main, "limiter", rate_limit.RateLimiter(per_minute=1, daily_budget=0))
+    client = TestClient(app)
+    question = {"question": "Show the names of all artists sorted alphabetically."}
+    assert client.post("/v1/query", json=question).status_code == 200
+    blocked = client.post("/v1/query", json=question)
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"]["code"] == "rate_limited"
+    assert int(blocked.headers["Retry-After"]) >= 1
+
+
+def test_daily_budget_is_enforced():
+    from sqlsense.api.rate_limit import RateLimiter
+    limiter = RateLimiter(per_minute=0, daily_budget=2)
+    assert limiter.check("a")[0] and limiter.check("b")[0]
+    allowed, _, reason = limiter.check("c")
+    assert not allowed and reason == "daily_budget_exhausted"
+
+
+def test_sliding_window_frees_capacity_after_window():
+    from sqlsense.api.rate_limit import RateLimiter
+    now = [0.0]
+    limiter = RateLimiter(per_minute=1, daily_budget=0, clock=lambda: now[0])
+    assert limiter.check("a")[0]
+    assert not limiter.check("a")[0]
+    now[0] = 61.0
+    assert limiter.check("a")[0]
+
+
+def test_model_sql_referencing_unknown_table_is_rejected(tmp_path, monkeypatch):
+    # The discovered schema is the allowlist: a plan touching other tables fails closed.
+    from sqlsense.agent import fixtures
+    monkeypatch.setenv("SQLSENSE_TEST_MODE", "1")
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'allow.db').as_posix()}")
+    monkeypatch.setitem(fixtures.FALLBACK_PLANS, "read the secrets", {
+        "sql": "SELECT * FROM secrets", "assumptions": [], "confidence": 0.5,
+        "clarification_needed": False, "clarifying_questions": [],
+    })
+    response = TestClient(app).post("/v1/query", json={"question": "read the secrets"})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unsafe_or_invalid_sql"
+
+
+def test_schema_endpoint_lists_discovered_tables(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'schema.db').as_posix()}")
+    body = TestClient(app).get("/v1/schema").json()
+    names = {table["name"] for table in body["tables"]}
+    assert {"artist", "album", "track"} <= names
+    assert "album.artist_id -> artist.artist_id" in body["relationships"]
+
+
+def test_response_reports_prompt_version(tmp_path, monkeypatch):
+    monkeypatch.setenv("SQLSENSE_TEST_MODE", "1")
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'pv.db').as_posix()}")
+    body = TestClient(app).post("/v1/query", json={"question": "Show the names of all artists sorted alphabetically."}).json()
+    assert body["prompt_version"].startswith("planner-")
+    assert body["model"] is None
+
+
+def test_forwarded_for_uses_proxy_observed_address(monkeypatch):
+    from starlette.requests import Request
+
+    from sqlsense.api.rate_limit import client_id
+    scope = {"type": "http", "headers": [(b"x-forwarded-for", b"6.6.6.6, 203.0.113.9")], "client": ("10.0.0.1", 1)}
+    monkeypatch.delenv("SQLSENSE_TRUST_PROXY", raising=False)
+    assert client_id(Request(scope)) == "10.0.0.1"
+    monkeypatch.setenv("SQLSENSE_TRUST_PROXY", "1")
+    assert client_id(Request(scope)) == "203.0.113.9"

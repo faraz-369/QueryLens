@@ -25,7 +25,7 @@ if errorlevel 1 goto failed
 if not exist ".env" copy ".env.example" ".env" >nul
 echo.
 echo Setup complete. Double-click run_sqlsense.bat to start QueryPilot.
-echo The default local mode uses deterministic demo fixtures and SQLite.
+echo The default local mode uses deterministic fixtures and the bundled Chinook SQLite database.
 pause
 exit /b 0
 :failed

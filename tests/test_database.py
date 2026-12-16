@@ -31,3 +31,36 @@ def test_query_limit_is_applied_to_actual_execution(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{database.as_posix()}")
     rows = db.run_readonly_query("SELECT * FROM artist", row_limit=1)
     assert len(rows) == 1
+
+
+def test_sqlite_query_connection_is_read_only_at_driver_level(tmp_path, monkeypatch):
+    database = tmp_path / "ro.db"
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{database.as_posix()}")
+    db.get_schema_rows()  # initialise
+    conn = db._connect_sqlite_readonly()
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("CREATE TABLE x (id INTEGER)")
+    finally:
+        conn.close()
+
+
+def test_bundled_chinook_build_matches_upstream_counts(tmp_path):
+    from scripts.build_chinook_sqlite import build
+    path = build(output=tmp_path / "chinook.db")
+    with sqlite3.connect(path) as conn:
+        counts = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+                  for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert counts == {"album": 347, "artist": 275, "customer": 59, "employee": 8, "genre": 25,
+                          "invoice": 412, "invoice_line": 2240, "media_type": 5, "playlist": 18,
+                          "playlist_track": 8715, "track": 3503}
+        # Apostrophes and N'' literals survive; dates are ISO so SQLite date functions work.
+        assert conn.execute("SELECT COUNT(*) FROM artist WHERE name = 'Guns N'' Roses'").fetchone()[0] == 1
+        assert conn.execute("SELECT strftime('%Y', MIN(invoice_date)) FROM invoice").fetchone()[0] == "2021"
+
+
+def test_runaway_query_is_interrupted_by_deadline(monkeypatch):
+    # Cross-join explosions pass the AST policy; the execution deadline must stop them.
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{db.BUNDLED_CHINOOK.as_posix()}")
+    with pytest.raises(sqlite3.OperationalError):
+        db.run_readonly_query("SELECT COUNT(*) FROM track a, track b, track c", timeout_ms=200)

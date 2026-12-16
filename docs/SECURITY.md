@@ -4,13 +4,17 @@
 
 - Request question length validation.
 - Single-statement SQL parsing.
-- SELECT-only outer statement requirement.
-- Rejection of DML/DDL nodes, `SELECT INTO`, row-locking SELECTs and a small denylist of known risky functions.
+- Outer statement must be a SELECT or a UNION/INTERSECT/EXCEPT of SELECTs.
+- Rejection of DML/DDL nodes, `SELECT INTO`, row-locking SELECTs and a denylist of risky functions (settings, sleeps, file access, large blobs, sequences, locks, extension loading).
+- System catalogs (`pg_catalog`, `information_schema`, `sqlite_*`, `pg_*`) are always rejected.
+- Table allowlist: only tables discovered from the configured database's metadata may be referenced (ADR 0009).
+- `OFFSET` capped at 10,000.
 - Maximum row limit enforced in the parsed SQL tree.
 - Canonical SQL returned by validation is the SQL passed to execution.
 - Validation is repeated inside the database execution function.
-- SQLite query-only mode and execution progress deadline.
+- SQLite queries open the file in `mode=ro`, enable `PRAGMA query_only` and use a progress-handler deadline.
 - PostgreSQL read-only transaction and statement timeout.
+- Per-client rate limiting and a global daily query budget on `/v1/query`; proxy headers are trusted only when configured.
 - Browser error messages and result cells are rendered as text rather than interpolated HTML.
 - `.env`, local databases and generated environments are excluded from source control.
 
@@ -30,4 +34,4 @@ These controls are not replaced by the application guard:
 
 ## Threats not fully addressed
 
-SQLGlot parsing and a function denylist cannot prove that every SELECT is harmless. Database-specific functions, extensions, views, permissions, resource exhaustion and semantic data leakage remain concerns. The app is a learning/portfolio project and must not be pointed at production or sensitive databases.
+Cross-join row explosions are bounded only by the timeout and row cap. Rate-limit state is per process. SQLGlot parsing and a function denylist cannot prove that every SELECT is harmless. Database-specific functions, extensions, views, permissions, resource exhaustion and semantic data leakage remain concerns. The app is a learning/portfolio project and must not be pointed at production or sensitive databases.

@@ -8,6 +8,10 @@ from sqlsense.db import get_schema_rows
 
 def get_schema_context() -> str:
     columns, foreign_keys = get_schema_rows()
+    return format_schema_context(columns, foreign_keys)
+
+
+def format_schema_context(columns: list[dict[str, Any]], foreign_keys: list[dict[str, Any]]) -> str:
     if not columns:
         return "No accessible tables or columns were discovered. Do not invent schema objects."
 

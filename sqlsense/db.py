@@ -1,4 +1,5 @@
 """Database access with read-only execution and bounded resource use."""
+
 from __future__ import annotations
 
 import os
@@ -13,7 +14,9 @@ from dotenv import load_dotenv
 from sqlsense.safety.sql_guard import validate_sql
 
 load_dotenv()
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./.tmp_sqlsense.db")
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+BUNDLED_CHINOOK = PROJECT_ROOT / "data" / "chinook.db"
+DATABASE_URL = os.getenv("DATABASE_URL") or f"sqlite:///{BUNDLED_CHINOOK.as_posix()}"
 DEFAULT_TIMEOUT_MS = 5_000
 DEFAULT_ROW_LIMIT = 200
 
@@ -42,7 +45,9 @@ def _sqlite_path(database_url: str) -> Path:
 
 def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
     """Create a small demo schema only when the configured DB is empty."""
-    existing = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
+    existing = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+    ).fetchall()
     if existing:
         return
     conn.executescript("""
@@ -73,36 +78,58 @@ def _connect_sqlite(*, initialize_demo: bool = True) -> sqlite3.Connection:
     return conn
 
 
+def get_table_names(columns: list[dict[str, Any]]) -> set[str]:
+    """Return the discovered table names, used as the validator allowlist."""
+    return {column["table_name"].lower() for column in columns}
+
+
 def get_schema_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Discover tables, columns and foreign keys from the configured database."""
     if DATABASE_URL.startswith("sqlite"):
         with _connect_sqlite() as conn:
-            table_names = [r[0] for r in conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-            )]
+            table_names = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                )
+            ]
             columns: list[dict[str, Any]] = []
             foreign_keys: list[dict[str, Any]] = []
             for table in table_names:
                 # Table names come from sqlite_master, not user input.
                 safe_table = table.replace('"', '""')
                 for row in conn.execute(f'PRAGMA table_info("{safe_table}")'):
-                    columns.append({"table_name": table, "column_name": row[1], "data_type": row[2] or "UNKNOWN"})
+                    columns.append(
+                        {
+                            "table_name": table,
+                            "column_name": row[1],
+                            "data_type": row[2] or "UNKNOWN",
+                        }
+                    )
                 for row in conn.execute(f'PRAGMA foreign_key_list("{safe_table}")'):
-                    foreign_keys.append({"table_name": table, "column_name": row[3],
-                                         "referenced_table_name": row[2], "referenced_column_name": row[4]})
+                    foreign_keys.append(
+                        {
+                            "table_name": table,
+                            "column_name": row[3],
+                            "referenced_table_name": row[2],
+                            "referenced_column_name": row[4],
+                        }
+                    )
             return columns, foreign_keys
 
     import psycopg
-    with psycopg.connect(DATABASE_URL) as conn:
-        with conn.cursor() as cur:
-            cur.execute("""
+
+    with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+        cur.execute("""
                 SELECT table_name, column_name, data_type
                 FROM information_schema.columns
                 WHERE table_schema = current_schema()
                 ORDER BY table_name, ordinal_position
             """)
-            columns = [{"table_name": r[0], "column_name": r[1], "data_type": r[2]} for r in cur.fetchall()]
-            cur.execute("""
+        columns = [
+            {"table_name": r[0], "column_name": r[1], "data_type": r[2]} for r in cur.fetchall()
+        ]
+        cur.execute("""
                 SELECT tc.table_name, kcu.column_name, ccu.table_name, ccu.column_name
                 FROM information_schema.table_constraints tc
                 JOIN information_schema.key_column_usage kcu
@@ -112,17 +139,41 @@ def get_schema_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = current_schema()
                 ORDER BY tc.table_name, kcu.column_name
             """)
-            foreign_keys = [{"table_name": r[0], "column_name": r[1],
-                             "referenced_table_name": r[2], "referenced_column_name": r[3]} for r in cur.fetchall()]
-            return columns, foreign_keys
+        foreign_keys = [
+            {
+                "table_name": r[0],
+                "column_name": r[1],
+                "referenced_table_name": r[2],
+                "referenced_column_name": r[3],
+            }
+            for r in cur.fetchall()
+        ]
+        return columns, foreign_keys
 
 
-def run_readonly_query(sql: str, timeout_ms: int = DEFAULT_TIMEOUT_MS,
-                       row_limit: int = DEFAULT_ROW_LIMIT) -> list[dict[str, Any]]:
+def _connect_sqlite_readonly() -> sqlite3.Connection:
+    """Open the SQLite file in read-only URI mode: writes fail at the driver level."""
+    path = _sqlite_path(DATABASE_URL)
+    if not path.exists():
+        # Create/initialise once through the normal path, then reopen read-only.
+        _connect_sqlite().close()
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def run_readonly_query(
+    sql: str,
+    timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    row_limit: int = DEFAULT_ROW_LIMIT,
+    allowed_tables: set[str] | None = None,
+) -> list[dict[str, Any]]:
     """Validate again at the DB boundary and execute the canonical SQL read-only."""
-    safe_sql = validate_sql(sql, row_limit=row_limit, dialect="postgres" if not DATABASE_URL.startswith("sqlite") else "sqlite")
+    safe_sql = validate_sql(
+        sql, row_limit=row_limit, dialect=get_sql_dialect(), allowed_tables=allowed_tables
+    )
     if DATABASE_URL.startswith("sqlite"):
-        conn = _connect_sqlite()
+        conn = _connect_sqlite_readonly()
         try:
             conn.execute("PRAGMA query_only = ON")
             deadline = time.monotonic() + max(timeout_ms, 1) / 1000
@@ -134,9 +185,9 @@ def run_readonly_query(sql: str, timeout_ms: int = DEFAULT_TIMEOUT_MS,
 
     import psycopg
     from psycopg.rows import dict_row
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn:
-        with conn.cursor() as cur:
-            cur.execute("SET TRANSACTION READ ONLY")
-            cur.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout_ms),))
-            cur.execute(safe_sql)
-            return [dict(row) for row in cur.fetchmany(row_limit)]
+
+    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn, conn.cursor() as cur:
+        cur.execute("SET TRANSACTION READ ONLY")
+        cur.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout_ms),))
+        cur.execute(safe_sql)
+        return [dict(row) for row in cur.fetchmany(row_limit)]

@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+.env
+.env.*
+!.env.example
+**/__pycache__
+.pytest_cache
+.ruff_cache
+*.egg-info
+eval/results
+tests
+docs
+Users
+*.db
+!data/chinook.db
+data/chinook_postgres.sql

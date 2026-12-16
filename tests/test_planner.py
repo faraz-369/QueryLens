@@ -27,3 +27,47 @@ def test_test_mode_does_not_silently_fall_through_to_live_model(monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="not in the deterministic demo fixtures"):
         planner.plan_sql("A question not present in fixtures", "schema")
+
+
+def test_correct_sql_in_test_mode_does_not_require_api_key(monkeypatch):
+    # Regression: correct_sql checked GROQ_API_KEY before the fixture shortcut.
+    monkeypatch.setenv("SQLSENSE_TEST_MODE", "1")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    result = planner.correct_sql("Show me albums with a bad column", "schema", "bad", "no such column")
+    assert result["sql"]
+
+
+def test_self_correction_feeds_latest_failed_sql_back(monkeypatch):
+    # Regression: retries re-sent the original SQL instead of the latest failed candidate.
+    seen = []
+    candidates = iter(["SELECT broken_1", "SELECT title FROM album"])
+
+    def fake_correct(question, schema, failed_sql, error):
+        seen.append(failed_sql)
+        return {"sql": next(candidates), "assumptions": [], "confidence": 0.5}
+
+    def validator(sql):
+        if "broken" in sql:
+            raise ValueError("invalid")
+        return sql
+
+    monkeypatch.setattr(planner, "correct_sql", fake_correct)
+    sql, _, attempts, error = planner.attempt_self_correction("q", "s", "SELECT original", "e", validator)
+    assert sql == "SELECT title FROM album" and attempts == 2 and error is None
+    assert seen == ["SELECT original", "SELECT broken_1"]
+
+
+def test_prompt_contains_no_golden_questions_or_answers():
+    # Guards against evaluation leakage (ADR 0008).
+    from eval.golden_set import GOLDEN_SET
+    prompt = planner.build_planner_prompt("Table album:\n  - title (TEXT)").lower()
+    for item in GOLDEN_SET:
+        assert item["question"].lower() not in prompt
+        if item["gold_sql"]:
+            assert item["gold_sql"].lower() not in prompt
+
+
+def test_payload_normalisation_handles_loose_model_output():
+    result = planner._normalise({"sql": " SELECT 1 ", "assumptions": "one guess", "confidence": "7"})
+    assert result == {"sql": "SELECT 1", "assumptions": ["one guess"], "confidence": 1.0,
+                      "clarification_needed": False, "clarifying_questions": []}

@@ -305,7 +305,11 @@
       <button id="askBtn" onclick="askQuestion()">Ask</button>
     </div>
     <div class="examples" id="examples"></div>
-    <p class="row-count">Local fixture mode accepts the sample questions above. Configure a Groq API key for open-ended live-model questions.</p>
+    <p class="row-count" id="modeHint">Loading database schema…</p>
+    <details class="how" id="schemaPanel">
+      <summary>What's in this database?</summary>
+      <div class="how-note" id="schemaList"></div>
+    </details>
   </div>
 
   <div id="loadingCard" class="card" style="display:none;">
@@ -321,6 +325,7 @@
     <div class="card" id="safetyCard">
       <p class="section-label">Safety &amp; Execution</p>
       <div class="check-row" id="checkRow"></div>
+      <ul class="row-count" id="assumptions"></ul>
     </div>
 
     <div class="card" id="resultsCard">
@@ -349,34 +354,76 @@
     </div>
     <div class="how-note">
       <b>Why deterministic safety, not just prompting:</b> model output is treated as untrusted input. SQLGlot parses the statement and the policy layer rejects non-SELECT statements and selected unsafe constructs. Database-level read-only permissions remain essential.<br><br>
-      <b>Why self-correction:</b> when execution fails (wrong column, bad join), the exact database error is fed back to the model for one retry, capped at 2 attempts — measured and logged, not assumed to work.<br><br>
+      <b>Why self-correction:</b> when validation or execution fails (wrong column, bad join), the error is fed back to the model, capped at 2 attempts. Every corrected query is validated again before it runs.<br><br>
+      <b>Fair use:</b> this public demo is rate limited per visitor and has a daily query budget, so the free model quota is shared fairly.<br><br>
       <b>Local fixture mode:</b> exact sample questions use deterministic plans for repeatable local checks. This mode is not an LLM accuracy benchmark. Configure a Groq key and set SQLSENSE_TEST_MODE=0 to try live model planning.
     </div>
   </details>
 
   <footer>
-    Built as an evals-first exercise in production AI system design · <a href="https://github.com/faraz-369/sqlsense" target="_blank" rel="noopener noreferrer">View source</a>
+    Built as an evals-first exercise in production AI system design · <a href="https://github.com/faraz-369/QueryPilot" target="_blank" rel="noopener noreferrer">View source</a>
   </footer>
 
 </div>
 
 <script>
-const EXAMPLE_QUESTIONS = [
+// Fixture mode only answers its exact deterministic questions; live mode gets
+// open-ended examples that are deliberately not in the evaluation set.
+const FIXTURE_EXAMPLES = [
   "List the titles of all albums in the database.",
   "Show the names of all artists sorted alphabetically.",
   "How many tracks are there in the database?",
   "Which customers spent more than the average invoice total?",
   "Show the track names and their album titles."
 ];
+const LIVE_EXAMPLES = [
+  "Which 10 artists earned the most revenue?",
+  "What share of revenue comes from each billing country?",
+  "Which sales support agent has the most customers?",
+  "How has monthly revenue changed over 2025?",
+  "Show the top selling tracks."
+];
+let EXAMPLE_QUESTIONS = FIXTURE_EXAMPLES;
 
 const examplesEl = document.getElementById('examples');
-EXAMPLE_QUESTIONS.forEach(q => {
-  const chip = document.createElement('div');
-  chip.className = 'chip';
-  chip.textContent = q;
-  chip.onclick = () => { document.getElementById('question').value = q; askQuestion(); };
-  examplesEl.appendChild(chip);
-});
+function renderExamples() {
+  examplesEl.replaceChildren();
+  EXAMPLE_QUESTIONS.forEach(q => {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    chip.textContent = q;
+    chip.onclick = () => { document.getElementById('question').value = q; askQuestion(); };
+    examplesEl.appendChild(chip);
+  });
+}
+renderExamples();
+
+async function loadSchema() {
+  const hint = document.getElementById('modeHint');
+  try {
+    const res = await fetch('/v1/schema');
+    if (!res.ok) throw new Error('schema unavailable');
+    const data = await res.json();
+    const live = data.execution_mode === 'llm';
+    EXAMPLE_QUESTIONS = live ? LIVE_EXAMPLES : FIXTURE_EXAMPLES;
+    renderExamples();
+    hint.textContent = live
+      ? 'Live model mode: ask your own question about the ' + data.tables.length + ' tables below.'
+      : 'Fixture mode: only the exact sample questions above are answered. Add a Groq API key for open-ended questions.';
+    const list = document.getElementById('schemaList');
+    list.replaceChildren();
+    data.tables.forEach(t => {
+      const line = document.createElement('div');
+      const name = document.createElement('b');
+      name.textContent = t.name;
+      line.append(name, document.createTextNode(': ' + t.columns.join(', ')));
+      list.appendChild(line);
+    });
+  } catch (err) {
+    hint.textContent = 'Could not load the database schema.';
+  }
+}
+loadSchema();
 
 function highlightSql(sql) {
   const keywords = ['SELECT','FROM','WHERE','JOIN','LEFT','RIGHT','INNER','ON','GROUP BY','ORDER BY','HAVING','LIMIT','AS','AND','OR','WITH','DESC','ASC','COUNT','SUM','AVG','MAX','MIN'];
@@ -464,8 +511,21 @@ async function askQuestion() {
       showError(isClarification ? 'ambiguous' : 'unsafe', isClarification ? 'Clarification Needed' : 'Query Refused', clarifying.length ? clarifying : (detail.code || 'The query could not be safely completed.'));
       return;
     }
+    if (res.status === 429) {
+      const wait = (data.detail && data.detail.retry_after_seconds) || 60;
+      const daily = data.detail && data.detail.code === 'daily_budget_exhausted';
+      showError('exec', 'Slow down', daily
+        ? "Today's shared demo budget is used up. Please try again tomorrow."
+        : 'Too many questions in a short time. Try again in ' + wait + ' seconds.');
+      return;
+    }
     if (res.status >= 500) {
-      showError('exec', 'Service Error', (data.detail && data.detail.code) || 'The request could not be completed. Check the server log using the request ID.');
+      const detail = data.detail || {};
+      const messages = {
+        planning_failed: 'The model could not plan this question (provider unavailable, not configured, or not a fixture question in fixture mode).',
+        schema_unavailable: 'The database could not be reached.'
+      };
+      showError('exec', 'Service Error', (messages[detail.code] || detail.code || 'The request could not be completed.') + (detail.request_id ? '\nRequest ID: ' + detail.request_id : ''));
       return;
     }
     if (!res.ok) {
@@ -488,6 +548,17 @@ async function askQuestion() {
     addBadge('Mode: ' + data.execution_mode, 'ok');
     document.getElementById('modeBadge').textContent = 'Mode: ' + data.execution_mode;
     document.getElementById('plannerBadge').textContent = data.execution_mode === 'llm' ? 'Planner: live LLM' : 'Planner: deterministic fixtures';
+
+    const assumptionsEl = document.getElementById('assumptions');
+    assumptionsEl.replaceChildren();
+    (data.assumptions || []).forEach(a => {
+      const li = document.createElement('li');
+      li.textContent = 'Assumption: ' + a;
+      assumptionsEl.appendChild(li);
+    });
+    const meta = document.createElement('li');
+    meta.textContent = data.duration_ms + ' ms · request ' + data.request_id + (data.model ? ' · ' + data.model : '');
+    assumptionsEl.appendChild(meta);
 
     renderTable(data.columns, data.rows);
     document.getElementById('rowCount').textContent = data.rows.length + ' row' + (data.rows.length !== 1 ? 's' : '') + ' returned';

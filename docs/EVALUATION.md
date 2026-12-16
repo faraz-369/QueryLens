@@ -2,7 +2,26 @@
 
 ## Current benchmark
 
-The current golden set is a small, hand-authored set of 22 questions over the demo Chinook-style schema. It contains simple lookups, aggregations, joins, nested queries and two intentionally ambiguous questions.
+`chinook-golden-v2`: 60 hand-written questions over the full bundled Chinook database
+(`data/chinook.db`), in two splits (ADR 0008):
+
+- `dev` (30): may be read while improving the prompt.
+- `holdout` (30): must not be used for prompt tuning. Report it separately.
+
+Categories: simple lookup, filter, aggregation, join, multi-join, self-join, nested, date,
+ranking, window, set operation, ambiguous (expects a clarifying question) and unanswerable
+(the schema lacks the data; expects a refusal/clarification). Every gold query is tested to
+return rows, so an empty wrong answer cannot match an empty gold answer.
+
+The live prompt shares no questions or SQL with this set; a test enforces it.
+
+## Running
+
+```powershell
+python -m eval.run_eval                    # everything
+python -m eval.run_eval --split holdout    # one split
+python -m eval.run_eval --delay 2.5        # pause between calls to respect free-tier rate limits
+```
 
 ## Modes
 
@@ -11,7 +30,21 @@ The current golden set is a small, hand-authored set of 22 questions over the de
 
 ## Scoring
 
-The scorer executes predicted and reference SQL against the same database and compares result values. It ignores output aliases. It compares row order when the reference contains `ORDER BY`; otherwise it compares row multisets. This is a pragmatic benchmark, not a formal semantic-equivalence proof. It does not yet score latency, cost, schema grounding, refusal precision/recall, or safety violation rate as independent metrics.
+The scorer executes predicted and reference SQL against the same database and compares
+result values (ADR 0008):
+
+- aliases and column order are ignored; extra predicted columns are tolerated; missing columns fail;
+- numbers are normalised (int/float, 2 decimals);
+- row order is compared only when the gold query has a top-level `ORDER BY`;
+- failures are categorised (`row_count_mismatch`, `missing_columns`, `order_mismatch`,
+  `result_mismatch`, `predicted_sql_error`, `rejected:*`, `answered_instead_of_clarifying`,
+  `unnecessary_clarification`).
+
+Reports include `first_pass` (planner only) and `with_correction` (after bounded
+self-correction, which runs only on validation/execution errors, as in the API), per split
+and per category, plus p50/p95 latency. Evaluation validates with a very high row cap so the
+demo's 200-row cap never changes a result. This is a pragmatic benchmark, not a formal
+semantic-equivalence proof, and 60 questions on one schema is a small sample.
 
 ## Reproducibility requirements for future runs
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "querypilot"
-version = "0.2.0"
+version = "0.3.0"
 description = "An evals-first, agentic Natural-Language-to-SQL system"
 requires-python = ">=3.11"
 dependencies = [
@@ -27,6 +27,13 @@ addopts = "-ra"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["Users"]
+
+[tool.ruff.lint]
+# Explicit rule set so results do not change with ruff's defaults.
+select = ["E", "F", "I", "UP", "B", "SIM"]
+# Long SQL strings and fixtures are clearer unwrapped.
+ignore = ["E501"]
 
 [tool.vercel]
 entrypoint = "sqlsense.api.main:app"

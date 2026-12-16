@@ -1,178 +1,126 @@
 # QueryPilot
 
-**A safety-first natural-language-to-SQL assistant with schema discovery, bounded self-correction and an evaluation harness.**
+**Ask a database a question in plain English, and get back the SQL and the answer. Model-written SQL is never trusted.**
 
-QueryPilot accepts a natural-language question, discovers the configured database schema, asks an LLM to propose SQL, validates the generated statement with SQLGlot, and executes only a bounded read-only query.
+QueryPilot reads the database schema, asks an LLM (Groq, free tier) to write a query,
+checks the query against a deterministic policy, and runs only the canonical checked SQL,
+read-only. Every claim about accuracy comes from a versioned evaluation with a held-out split.
 
-> **Project status:** portfolio / engineering-learning project. It is not certified for production use or multi-tenant enterprise data. Use a dedicated database account with read-only privileges and test against non-sensitive data.
+> **Live demo:** _not deployed yet_ — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+> **Live-model accuracy:** _not yet measured_ — see [Evaluation](#evaluation). Fixture runs are not accuracy.
 
-## What it does
+## Why it is built this way
 
-1. Discovers tables, columns and foreign-key relationships from SQLite or PostgreSQL metadata.
-2. Builds schema context for the planner.
-3. Uses Groq (Llama 3.3 70B by default) to generate a query, or deterministic fixtures when `SQLSENSE_TEST_MODE=1`.
-4. Parses the candidate SQL and permits exactly one read-only `SELECT` statement.
-5. Rejects DML, DDL, locking queries and selected high-risk functions.
-6. Applies or clamps a maximum row limit.
-7. Executes the canonical validated SQL in a read-only database context with a timeout.
-8. Attempts a bounded model correction after validation or execution failure.
-9. Returns the SQL, result rows, assumptions, correction count, execution mode and request diagnostics.
+| Problem with typical NL-to-SQL demos | What QueryPilot does |
+|---|---|
+| LLM output is executed directly | SQLGlot parses it; only one read-only SELECT/UNION is allowed; the **re-generated canonical SQL** is what runs ([ADR 0004](docs/adr/0004-execute-canonical-validated-sql.md)) |
+| Model can reach any table, or system catalogs | Allowlist = tables discovered from the database; `sqlite_*`, `pg_*`, `information_schema` always blocked ([ADR 0009](docs/adr/0009-schema-allowlist-and-public-demo-limits.md)) |
+| Runaway queries | Row cap, OFFSET cap, function denylist, `mode=ro` SQLite connection, statement timeout |
+| "95% accuracy" measured on its own few-shot examples | Leak-free prompt (enforced by a test), 60-question golden set with a **holdout** split, failure categories ([ADR 0008](docs/adr/0008-holdout-evaluation-and-real-dataset.md)) |
+| Ambiguous questions silently guessed | Planner can return clarifying questions instead of SQL; scored as its own category |
+| Public demo burns the free API quota | Per-visitor rate limit and a global daily budget |
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    U[Browser / API client] --> API[FastAPI request validation]
-    API --> META[Live schema introspection]
-    META --> PLAN[LLM planner / deterministic fixture]
-    PLAN --> GUARD[SQLGlot AST safety policy]
-    GUARD -->|validated canonical SQL| DB[Read-only DB execution]
-    GUARD -->|invalid| FIX[Bounded self-correction]
+    U[Browser / API client] --> RL[Rate limit + request validation]
+    RL --> META[Live schema introspection -> allowlist]
+    META --> PLAN[LLM planner, versioned prompt]
+    PLAN -->|ambiguous / unanswerable| CLAR[Clarifying questions]
+    PLAN --> GUARD[SQLGlot AST policy -> canonical SQL]
+    GUARD -->|rejected| FIX[Bounded self-correction, max 2]
     FIX --> GUARD
-    DB -->|execution error| FIX
-    DB --> RESULT[Structured response]
-    RESULT --> U
+    GUARD --> DB[Read-only execution with timeout]
+    DB -->|error| FIX
+    DB --> RESULT[SQL, rows, assumptions, diagnostics]
 ```
 
-The safety guard is deterministic policy enforcement, not a guarantee that an LLM query is semantically correct. Database permissions remain the final security boundary.
+The policy is defence in depth, not proof that a query is harmless or correct. A
+least-privilege, read-only database account remains the security boundary.
 
-## Requirements
+## Quick start (Windows, no API key needed)
 
-- Python 3.11 or newer.
-- Windows, macOS or Linux.
-- Internet access only if using the hosted Groq model or installing packages.
-- SQLite works locally without a database server.
-- PostgreSQL is optional.
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+Copy-Item .env.example .env
+uvicorn sqlsense.api.main:app --host 127.0.0.1 --port 8000
+```
 
-## Windows setup (VS Code)
+Open <http://127.0.0.1:8000/>. Or double-click `setup_windows.bat`, then `run_sqlsense.bat`.
 
-**Simplest option:** extract the ZIP, open the folder in VS Code, then double-click `setup_windows.bat`. After setup completes, double-click `run_sqlsense.bat`. Keep the terminal window open while using the app.
+The default `.env` runs **fixture mode**: only the exact sample questions are answered, by
+pre-written plans, to test the pipeline without a model. For open-ended questions put a free
+Groq key in `.env` as `GROQ_API_KEY=...` and set `SQLSENSE_TEST_MODE=0`.
 
-Manual setup (if you prefer to see each command):
-
-1. Extract the ZIP.
-2. In VS Code, choose **File → Open Folder** and select the extracted `sqlsense` folder.
-3. Open **Terminal → New Terminal**.
-4. Create a virtual environment:
-
-   ```powershell
-   py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
-
-5. Install the project:
-
-   ```powershell
-   python -m pip install --upgrade pip
-   pip install -e ".[dev]"
-   ```
-
-6. Copy the example environment file:
-
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-
-7. For a no-key local smoke test, keep `SQLSENSE_TEST_MODE=1` in `.env` and start the API:
-
-   ```powershell
-   uvicorn sqlsense.api.main:app --host 127.0.0.1 --port 8000
-   ```
-
-8. Open <http://127.0.0.1:8000/>.
-
-The first SQLite run creates `.tmp_sqlsense.db` with a tiny demo dataset. The deterministic mode recognizes only the exact fixture questions in `sqlsense/agent/planner.py`; it is intended for reproducible local checks, **not as a demonstration of LLM accuracy**.
-
-### Enable live LLM planning
-
-1. Obtain a Groq API key.
-2. Put it in `.env` as `GROQ_API_KEY=...`.
-3. Set `SQLSENSE_TEST_MODE=0`.
-4. Restart Uvicorn.
-
-Never commit `.env` or paste real keys into issues, screenshots or public AI chats. Rotate a key if it has been exposed.
+The database is the full [Chinook](https://github.com/lerocha/chinook-database) sample
+(11 tables, 3,503 tracks, 412 invoices), bundled as `data/chinook.db` and rebuilt from source with
+`python -m scripts.build_chinook_sqlite`. Set `DATABASE_URL` to use another SQLite file or a
+PostgreSQL read-only role.
 
 ## API
 
-### `GET /healthz`
+- `GET /healthz` — process health only.
+- `GET /v1/schema` — tables, columns and relationships the assistant can query.
+- `POST /v1/query` — `{"question": "..."}` returns `sql`, `columns`, `rows`, `assumptions`,
+  `confidence` (model-reported, **not calibrated**), `self_corrections`, `execution_mode`,
+  `model`, `prompt_version`, `request_id`, `duration_ms`.
+  - `422 clarification_required` with `clarifying_questions`
+  - `422 unsafe_or_invalid_sql` / `query_execution_failed`
+  - `429 rate_limited` / `daily_budget_exhausted` with `Retry-After`
+  - raw database errors are logged server-side, never returned.
 
-Returns a process-level health response. It does not prove that the configured database or LLM provider is reachable.
-
-### `POST /v1/query`
-
-Request:
-
-```json
-{"question": "List the names of all artists alphabetically."}
-```
-
-Successful response fields include:
-
-- `sql`: canonical validated SQL that was executed.
-- `columns` and `rows`: returned result data.
-- `assumptions`: planner assumptions.
-- `confidence`: model-provided estimate; not calibrated probability.
-- `self_corrections`: number of correction attempts accepted.
-- `safety_passed`: validation succeeded.
-- `execution_mode`: `deterministic_fallback` or `llm`.
-- `request_id` and `duration_ms`: basic diagnostics.
-
-Ambiguous questions return HTTP 422 with `clarifying_questions`. Other rejected or failed queries return a structured error code and request ID. Raw database exception details are not returned to the browser.
-
-## Tests and evaluation
-
-Run tests:
+## Evaluation
 
 ```powershell
-$env:SQLSENSE_TEST_MODE="1"
-$env:DATABASE_URL="sqlite:///./.tmp_sqlsense.db"
-pytest -q
+$env:SQLSENSE_TEST_MODE="0"; $env:GROQ_API_KEY="..."   # live model
+python -m eval.run_eval --delay 2.5                     # all 60, paced for free-tier limits
+python -m eval.run_eval --split holdout                 # the number to quote
 ```
 
-Run the evaluation harness:
+Each report in `eval/results/` records the model, prompt version, dataset hash, first-pass vs
+with-correction results by split and category, a failure breakdown and p50/p95 latency.
+With `SQLSENSE_TEST_MODE=1` the report is labelled `deterministic_fixture_coverage`, scores only
+the 22 dev questions that have fixtures, and **is not a model accuracy measurement**.
+
+| Run | Model | Prompt | Dev | Holdout |
+|---|---|---|---|---|
+| _pending first live run_ | | `planner-v2` | | |
+
+## Tests and quality gate
 
 ```powershell
-python -m eval.run_eval
+$env:SQLSENSE_TEST_MODE="1"; pytest -q; ruff check .
 ```
 
-The evaluation report is written to `eval/results/`. When test mode is enabled, the report is labelled `deterministic_fixture_coverage`. This measures fixture-path behavior, **not model generalization or production accuracy**. For a meaningful LLM evaluation, disable test mode, configure a provider key, run the same fixed dataset, and preserve the model/prompt/dataset versions with the report.
+CI runs lint, checks the database rebuild, runs the tests and the fixture evaluation, then builds
+the Docker image and smoke-tests it.
 
-The scorer compares executed result values and preserves row ordering when the reference query includes `ORDER BY`. It is still a lightweight benchmark and not a proof of semantic equivalence.
+## Known limits
 
-## Security model and limitations
-
-- The application accepts only a single parsed `SELECT` statement.
-- SQL is parsed and normalized before execution; the normalized return value is the one executed.
-- Existing limits are clamped to the configured maximum.
-- SQLite connections enable `PRAGMA query_only` for query execution and use a progress-handler deadline.
-- PostgreSQL uses a read-only transaction and `statement_timeout`.
-- Some known risky SQL functions are denied. This list is not exhaustive.
-- **Use a dedicated PostgreSQL role with only `CONNECT`, schema `USAGE`, and `SELECT` privileges on approved tables. Do not use a superuser or database owner.**
-- There is no user authentication, tenant isolation, row-level authorization policy, PII redaction, distributed tracing or formal threat-model sign-off.
-- The confidence field is generated by the model and is not calibrated.
-- Self-correction can still produce semantically incorrect SQL; correction is bounded and revalidated, not trusted.
-- Never connect this demo to sensitive or production databases.
+- No authentication, tenancy, row/column-level authorization or PII masking: use only non-sensitive data.
+- Rate-limit state is per process; cross-join explosions are bounded only by timeout and row cap.
+- Self-correction can still produce a valid but wrong query; it is bounded and re-validated, not trusted.
+- 60 hand-written questions on one schema is a small benchmark.
 
 ## Repository map
 
 ```text
-sqlsense/
-├── sqlsense/
-│   ├── agent/       # LLM planning and live schema context
-│   ├── api/         # FastAPI endpoints and request/response models
-│   ├── safety/      # SQL AST policy and canonicalization
-│   ├── static/      # Browser UI
-│   └── db.py        # Database discovery and read-only execution
-├── eval/            # Golden questions, result scorer and evaluation runner
-├── tests/           # Unit and SQLite integration tests
-├── docs/            # Architecture, security and engineering decisions
-└── .github/         # CI quality gate
+sqlsense/agent/     planner (versioned prompt), fixtures, schema context
+sqlsense/api/       FastAPI app, rate limiting
+sqlsense/safety/    SQL AST policy
+sqlsense/db.py      schema discovery and read-only execution
+sqlsense/static/    browser UI
+data/               bundled Chinook SQLite DB and its PostgreSQL source
+scripts/            reproducible database build
+eval/               golden set (dev/holdout), scorer, runner
+tests/              unit and SQLite integration tests
+docs/               architecture, security, evaluation, testing, deployment, ADRs
 ```
-
-## Engineering decisions
-
-See [Architecture Decision Records](docs/adr/README.md), [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Testing](docs/TESTING.md) and [Evaluation](docs/EVALUATION.md).
 
 ## License
 
-No license was present in the supplied project archive. Add an explicit license before inviting external reuse or contributions.
+No license has been chosen yet. Add one before inviting reuse or contributions. The bundled
+Chinook data is under its own license (see the header of `data/chinook_postgres.sql`).

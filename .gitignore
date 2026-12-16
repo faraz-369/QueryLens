@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 .env
 *.db
+!data/chinook.db
 *.sqlite
 *.sqlite3
 .pytest_cache/
@@ -14,3 +15,4 @@ htmlcov/
 build/
 dist/
 eval/results/evaluation_*.json
+.claude/
