@@ -10,6 +10,16 @@ cannot inflate scores.
 """
 
 GOLDEN_SET_VERSION = "chinook-golden-v2"
+GOLD_DIALECT = "sqlite"
+
+
+def gold_sql_for(item: dict, dialect: str) -> str:
+    """Gold SQL in the target dialect (transpiled with SQLGlot when not SQLite)."""
+    if not item["gold_sql"] or dialect == GOLD_DIALECT:
+        return item["gold_sql"]
+    import sqlglot
+
+    return sqlglot.transpile(item["gold_sql"], read=GOLD_DIALECT, write=dialect)[0]
 
 GOLDEN_SET = [
     {

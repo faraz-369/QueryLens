@@ -66,14 +66,16 @@ class RateLimiter:
 def client_id(request: Request) -> str:
     """Identify the caller. X-Forwarded-For is trusted only behind a known proxy.
 
-    The right-most entry is the address the trusted proxy itself observed;
-    earlier entries are client-supplied and can be spoofed.
+    Each trusted proxy appends the address it saw, so with N trusted hops
+    (``SQLSENSE_TRUSTED_PROXY_HOPS``, default 1) the client is the N-th entry
+    from the right. Entries further left are client-supplied and can be spoofed.
     """
     if os.getenv("SQLSENSE_TRUST_PROXY", "") == "1":
         forwarded = request.headers.get("x-forwarded-for", "")
         entries = [part.strip() for part in forwarded.split(",") if part.strip()]
+        hops = max(1, _env_int("SQLSENSE_TRUSTED_PROXY_HOPS", 1))
         if entries:
-            return entries[-1]
+            return entries[-min(hops, len(entries))]
     return request.client.host if request.client else "unknown"
 
 

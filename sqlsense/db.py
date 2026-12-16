@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,29 @@ BUNDLED_CHINOOK = PROJECT_ROOT / "data" / "chinook.db"
 DATABASE_URL = os.getenv("DATABASE_URL") or f"sqlite:///{BUNDLED_CHINOOK.as_posix()}"
 DEFAULT_TIMEOUT_MS = 5_000
 DEFAULT_ROW_LIMIT = 200
+# Schema metadata changes rarely; caching it saves a round trip per request,
+# which matters on serverless Postgres such as Neon. 0 disables the cache.
+SCHEMA_CACHE_SECONDS = float(os.getenv("SQLSENSE_SCHEMA_CACHE_SECONDS", "300"))
+PG_CONNECT_TIMEOUT_SECONDS = 10
+
+_schema_cache: dict[str, tuple[float, tuple[list[dict[str, Any]], list[dict[str, Any]]]]] = {}
+_schema_lock = threading.Lock()
+
+
+def clear_schema_cache() -> None:
+    with _schema_lock:
+        _schema_cache.clear()
+
+
+def _pg_connect(**kwargs: Any):
+    import psycopg
+
+    return psycopg.connect(
+        DATABASE_URL,
+        connect_timeout=PG_CONNECT_TIMEOUT_SECONDS,
+        application_name="querypilot",
+        **kwargs,
+    )
 
 
 def get_sql_dialect() -> str:
@@ -84,6 +108,22 @@ def get_table_names(columns: list[dict[str, Any]]) -> set[str]:
 
 
 def get_schema_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (columns, foreign_keys), cached per database URL for a short TTL."""
+    key = DATABASE_URL
+    now = time.monotonic()
+    if SCHEMA_CACHE_SECONDS > 0:
+        with _schema_lock:
+            hit = _schema_cache.get(key)
+            if hit and now - hit[0] < SCHEMA_CACHE_SECONDS:
+                return hit[1]
+    rows = _discover_schema_rows()
+    if SCHEMA_CACHE_SECONDS > 0 and rows[0]:
+        with _schema_lock:
+            _schema_cache[key] = (now, rows)
+    return rows
+
+
+def _discover_schema_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Discover tables, columns and foreign keys from the configured database."""
     if DATABASE_URL.startswith("sqlite"):
         with _connect_sqlite() as conn:
@@ -117,9 +157,7 @@ def get_schema_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                     )
             return columns, foreign_keys
 
-    import psycopg
-
-    with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+    with _pg_connect() as conn, conn.cursor() as cur:
         cur.execute("""
                 SELECT table_name, column_name, data_type
                 FROM information_schema.columns
@@ -183,11 +221,26 @@ def run_readonly_query(
         finally:
             conn.close()
 
-    import psycopg
     from psycopg.rows import dict_row
 
-    with psycopg.connect(DATABASE_URL, row_factory=dict_row) as conn, conn.cursor() as cur:
+    with _pg_connect(row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute("SET TRANSACTION READ ONLY")
         cur.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout_ms),))
+        # No parameters are passed, so psycopg does not interpret % in LIKE patterns.
         cur.execute(safe_sql)
-        return [dict(row) for row in cur.fetchmany(row_limit)]
+        return [{key: _json_value(value) for key, value in row.items()} for row in cur.fetchmany(row_limit)]
+
+
+def _json_value(value: Any) -> Any:
+    """Make PostgreSQL values JSON-friendly: NUMERIC -> float, dates -> ISO text."""
+    from datetime import date, datetime
+    from datetime import time as dt_time
+    from decimal import Decimal
+
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (datetime, date, dt_time)):
+        return value.isoformat()
+    if isinstance(value, (bytes, memoryview)):
+        return "<binary>"
+    return value

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+
+Deployment (Neon → Render → Vercel, ADR 0010)
+- `scripts/setup_neon.py`: loads Chinook into Neon, creates the SELECT-only `querypilot_reader` role (read-only transactions, 5 s timeout) and verifies writes are refused.
+- `render.yaml` blueprint for the FastAPI container; secrets are dashboard-only.
+- UI moved to `frontend/` as a static Vercel site; `build.mjs` injects the https API origin.
+- CORS restricted to `SQLSENSE_CORS_ORIGINS`; configurable trusted proxy hops for rate limiting.
+- `/readyz` database readiness endpoint; schema metadata cache (default 300 s).
+- PostgreSQL results are JSON-friendly (NUMERIC to number, dates to ISO text).
+- Gold SQL is transpiled to PostgreSQL for evaluation on Neon; optional Postgres integration tests.
+- Removed the Vercel Python entrypoint for the API.
+
+Product
+- Automatic bar chart for label + number results, CSV export with formula-injection protection, copy-SQL button.
+
 ## 0.3.0 — 2026-12-16
 
 Security

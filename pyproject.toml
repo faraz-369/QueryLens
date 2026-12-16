@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "querypilot"
-version = "0.3.0"
+version = "0.4.0"
 description = "An evals-first, agentic Natural-Language-to-SQL system"
 requires-python = ">=3.11"
 dependencies = [
@@ -34,9 +34,6 @@ extend-exclude = ["Users"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 # Long SQL strings and fixtures are clearer unwrapped.
 ignore = ["E501"]
-
-[tool.vercel]
-entrypoint = "sqlsense.api.main:app"
 
 [tool.setuptools.packages.find]
 include = ["sqlsense*"]

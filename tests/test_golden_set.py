@@ -32,3 +32,14 @@ def test_gold_sql_runs_and_returns_rows(item):
         conn.close()
     assert rows, f"{item['id']} returns no rows"
     assert rows != [(None,)]
+
+
+@pytest.mark.parametrize("item", ANSWERABLE, ids=[item["id"] for item in ANSWERABLE])
+def test_gold_sql_transpiles_to_postgres(item):
+    # Neon runs PostgreSQL; gold SQL is authored for SQLite and transpiled.
+    import sqlglot
+
+    from eval.golden_set import gold_sql_for
+    pg_sql = gold_sql_for(item, "postgres")
+    assert sqlglot.parse_one(pg_sql, read="postgres") is not None
+    assert "strftime" not in pg_sql.lower()

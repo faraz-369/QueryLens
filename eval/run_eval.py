@@ -25,7 +25,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from eval.golden_set import GOLDEN_SET, GOLDEN_SET_VERSION
+from eval.golden_set import GOLDEN_SET, GOLDEN_SET_VERSION, gold_sql_for
 from eval.scorer import score
 from sqlsense.agent.fixtures import FALLBACK_PLANS
 from sqlsense.agent.planner import PROMPT_VERSION, attempt_self_correction, model_name, plan_sql
@@ -33,6 +33,7 @@ from sqlsense.agent.schema import format_schema_context
 from sqlsense.db import (
     DATABASE_URL,
     _connect_sqlite_readonly,
+    _pg_connect,
     get_schema_rows,
     get_sql_dialect,
     get_table_names,
@@ -66,7 +67,7 @@ def _evaluate_item(item: dict[str, Any], schema_context: str, validator, conn, d
     raw_sql = plan.get("sql", "")
     try:
         predicted_sql = validator(raw_sql)
-        first_pass, reason = score(predicted_sql, item["gold_sql"], conn, dialect)
+        first_pass, reason = score(predicted_sql, gold_sql_for(item, dialect), conn, dialect)
         error_for_correction = None if reason != "predicted_sql_error" else "execution failed"
     except Exception as exc:  # validation rejected the candidate
         predicted_sql, first_pass, reason = raw_sql, False, f"rejected:{type(exc).__name__}"
@@ -80,7 +81,7 @@ def _evaluate_item(item: dict[str, Any], schema_context: str, validator, conn, d
             item["question"], schema_context, predicted_sql, error_for_correction, validator=validator)
         result["corrections"] = attempts
         if corrected and not error:
-            ok, corrected_reason = score(corrected, item["gold_sql"], conn, dialect)
+            ok, corrected_reason = score(corrected, gold_sql_for(item, dialect), conn, dialect)
             result.update(with_correction=ok, corrected_sql=corrected,
                           failure_category=None if ok else corrected_reason)
     return result
@@ -98,11 +99,7 @@ def run_eval(split: str | None = None, delay: float = 0.0, limit: int | None = N
     def validator(candidate: str) -> str:
         return validate_sql(candidate, row_limit=EVAL_ROW_LIMIT, dialect=dialect, allowed_tables=allowed_tables)
 
-    if DATABASE_URL.startswith("sqlite"):
-        conn = _connect_sqlite_readonly()
-    else:
-        import psycopg
-        conn = psycopg.connect(DATABASE_URL)
+    conn = _connect_sqlite_readonly() if DATABASE_URL.startswith("sqlite") else _pg_connect()
 
     results = []
     try:

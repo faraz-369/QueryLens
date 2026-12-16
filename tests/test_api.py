@@ -96,3 +96,45 @@ def test_forwarded_for_uses_proxy_observed_address(monkeypatch):
     assert client_id(Request(scope)) == "10.0.0.1"
     monkeypatch.setenv("SQLSENSE_TRUST_PROXY", "1")
     assert client_id(Request(scope)) == "203.0.113.9"
+
+
+def test_cors_allows_only_configured_origins(monkeypatch):
+    import importlib
+
+    from sqlsense.api import main
+    monkeypatch.setenv("SQLSENSE_CORS_ORIGINS", "https://querypilot.vercel.app/")
+    reloaded = importlib.reload(main)
+    try:
+        client = TestClient(reloaded.app)
+        ok = client.options("/v1/query", headers={
+            "Origin": "https://querypilot.vercel.app", "Access-Control-Request-Method": "POST"})
+        assert ok.headers.get("access-control-allow-origin") == "https://querypilot.vercel.app"
+        bad = client.options("/v1/query", headers={
+            "Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+        assert "access-control-allow-origin" not in bad.headers
+    finally:
+        monkeypatch.delenv("SQLSENSE_CORS_ORIGINS")
+        importlib.reload(main)
+
+
+def test_readyz_reports_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'ready.db').as_posix()}")
+    body = TestClient(app).get("/readyz").json()
+    assert body["status"] == "ready" and body["database"] == "sqlite"
+
+
+def test_frontend_is_served_locally():
+    client = TestClient(app)
+    assert "QueryPilot" in client.get("/").text
+    assert "QUERYPILOT_API_BASE" in client.get("/config.js").text
+
+
+def test_forwarded_for_respects_trusted_hop_count(monkeypatch):
+    from starlette.requests import Request
+
+    from sqlsense.api.rate_limit import client_id
+    scope = {"type": "http", "headers": [(b"x-forwarded-for", b"6.6.6.6, 198.51.100.7, 10.1.1.1")],
+             "client": ("10.0.0.1", 1)}
+    monkeypatch.setenv("SQLSENSE_TRUST_PROXY", "1")
+    monkeypatch.setenv("SQLSENSE_TRUSTED_PROXY_HOPS", "2")
+    assert client_id(Request(scope)) == "198.51.100.7"

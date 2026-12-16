@@ -64,3 +64,26 @@ def test_runaway_query_is_interrupted_by_deadline(monkeypatch):
     monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{db.BUNDLED_CHINOOK.as_posix()}")
     with pytest.raises(sqlite3.OperationalError):
         db.run_readonly_query("SELECT COUNT(*) FROM track a, track b, track c", timeout_ms=200)
+
+
+def test_schema_rows_are_cached_per_database(tmp_path, monkeypatch):
+    calls = []
+    real = db._discover_schema_rows
+    monkeypatch.setattr(db, "_discover_schema_rows", lambda: calls.append(1) or real())
+    monkeypatch.setattr(db, "SCHEMA_CACHE_SECONDS", 60.0)
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'cache.db').as_posix()}")
+    db.clear_schema_cache()
+    db.get_schema_rows()
+    db.get_schema_rows()
+    assert len(calls) == 1
+    monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{(tmp_path / 'other.db').as_posix()}")
+    db.get_schema_rows()
+    assert len(calls) == 2
+
+
+def test_postgres_values_are_json_friendly():
+    from datetime import datetime
+    from decimal import Decimal
+    assert db._json_value(Decimal("1.98")) == 1.98
+    assert db._json_value(datetime(2021, 1, 1)) == "2021-01-01T00:00:00"
+    assert db._json_value("x") == "x"

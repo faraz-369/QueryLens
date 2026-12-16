@@ -1,0 +1,33 @@
+# Render Blueprint: New -> Blueprint -> select this repository.
+# Secrets marked `sync: false` are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: querypilot-api
+    runtime: docker
+    plan: free
+    # Keep the API close to the database: create the Neon project in AWS eu-central-1 (Frankfurt).
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL          # Neon reader URL printed by scripts/setup_neon.py
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SQLSENSE_CORS_ORIGINS # e.g. https://querypilot.vercel.app
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.3-70b-versatile
+      - key: SQLSENSE_TEST_MODE
+        value: "0"
+      - key: SQLSENSE_TRUST_PROXY
+        value: "1"
+      - key: SQLSENSE_TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: SQLSENSE_RATE_LIMIT_PER_MINUTE
+        value: "10"
+      - key: SQLSENSE_DAILY_QUERY_BUDGET
+        value: "500"
+      - key: SQLSENSE_SCHEMA_CACHE_SECONDS
+        value: "300"

@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from sqlsense.agent.planner import PROMPT_VERSION, attempt_self_correction, model_name, plan_sql
@@ -20,11 +20,26 @@ from sqlsense.db import get_schema_rows, get_sql_dialect, get_table_names, run_r
 from sqlsense.safety.sql_guard import UnsafeSQLError, validate_sql
 
 logger = logging.getLogger("sqlsense.api")
-app = FastAPI(title="QueryPilot", version="0.2.0", description="A safety-first natural-language-to-SQL assistant")
+app = FastAPI(title="QueryPilot", version="0.4.0", description="A safety-first natural-language-to-SQL assistant")
 
-PACKAGE_ROOT = Path(__file__).resolve().parents[1]
-STATIC_DIR = PACKAGE_ROOT / "static"
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+# The UI lives in frontend/ and is deployed separately (Vercel). For local
+# development the API also serves it when the folder is present.
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+
+
+def _cors_origins() -> list[str]:
+    raw = os.getenv("SQLSENSE_CORS_ORIGINS", "")
+    return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins(),
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+    expose_headers=["Retry-After"],
+    max_age=600,
+)
 limiter = rate_limit.from_env()
 MAX_CORRECTION_ATTEMPTS = 2
 
@@ -56,9 +71,20 @@ def _bounded_confidence(value: Any, default: float = 0.0) -> float:
         return default
 
 
-@app.get("/")
-def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+@app.get("/", response_model=None)
+def index() -> FileResponse | dict[str, str]:
+    page = FRONTEND_DIR / "index.html"
+    if page.exists():
+        return FileResponse(page)
+    return {"service": "querypilot-api", "docs": "/docs", "health": "/healthz"}
+
+
+@app.get("/config.js", include_in_schema=False, response_model=None)
+def frontend_config() -> FileResponse | JSONResponse:
+    config = FRONTEND_DIR / "config.js"
+    if config.exists():
+        return FileResponse(config, media_type="application/javascript")
+    return JSONResponse(status_code=404, content={"detail": "not found"})
 
 
 def _test_mode() -> bool:
@@ -68,6 +94,19 @@ def _test_mode() -> bool:
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok", "service": "querypilot"}
+
+
+@app.get("/readyz")
+def readyz() -> dict[str, Any]:
+    """Readiness: confirms the database answers a trivial read-only query."""
+    started = time.perf_counter()
+    try:
+        run_readonly_query("SELECT 1 AS ok", timeout_ms=3_000, row_limit=1)
+    except Exception as exc:
+        logger.warning("readiness_failed error_type=%s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail={"code": "database_unavailable"}) from exc
+    return {"status": "ready", "database": get_sql_dialect(),
+            "db_latency_ms": int((time.perf_counter() - started) * 1000)}
 
 
 @app.get("/v1/schema")

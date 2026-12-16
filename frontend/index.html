@@ -22,6 +22,9 @@
     --warn-bg: #2b2210;
     --radius: 12px;
     --mono: 'SF Mono', Consolas, Monaco, monospace;
+    /* Chart series colour: validated dark-surface slot 1 (dataviz reference palette). */
+    --series-1: #338ced;
+    --series-1-hover: #5aa3f2;
   }
   * { box-sizing: border-box; }
   body {
@@ -216,6 +219,24 @@
   tr:last-child td { border-bottom: none; }
   tr:hover td { background: rgba(255,255,255,0.02); }
   .row-count { color: var(--text-dim); font-size: 12.5px; margin: 10px 0 0; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card-head .section-label { margin-bottom: 0; }
+  .tool-btn {
+    background: var(--panel-2); color: var(--text-dim); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+  }
+  .tool-btn:hover { color: var(--text); border-color: var(--accent); }
+  .tool-row { display: flex; gap: 6px; }
+  #chartCard { display: none; }
+  #chartCard.visible { display: block; }
+  .chart svg { width: 100%; height: auto; display: block; margin-top: 12px; }
+  .chart .bar { fill: var(--series-1); }
+  .chart .hit:hover + .bar, .chart .hit:focus + .bar { fill: var(--series-1-hover); }
+  .chart .hit { fill: transparent; cursor: default; outline: none; }
+  .chart .bar, .chart text { pointer-events: none; }
+  .chart text { font-size: 12px; fill: var(--text-dim); }
+  .chart text.value { fill: var(--text); }
+  .chart .axis { stroke: var(--border); stroke-width: 1; }
 
   .error-panel {
     border-radius: 9px;
@@ -318,7 +339,10 @@
 
   <div id="results">
     <div class="card" id="sqlCard">
-      <p class="section-label">Generated SQL</p>
+      <div class="card-head">
+        <p class="section-label">Generated SQL</p>
+        <button class="tool-btn" id="copySqlBtn" type="button">Copy SQL</button>
+      </div>
       <pre class="sql-block" id="sqlOutput"></pre>
     </div>
 
@@ -328,8 +352,16 @@
       <ul class="row-count" id="assumptions"></ul>
     </div>
 
+    <div class="card" id="chartCard">
+      <p class="section-label" id="chartTitle">Chart</p>
+      <div class="chart" id="chart"></div>
+    </div>
+
     <div class="card" id="resultsCard">
-      <p class="section-label">Results</p>
+      <div class="card-head">
+        <p class="section-label">Results</p>
+        <div class="tool-row"><button class="tool-btn" id="csvBtn" type="button">Download CSV</button></div>
+      </div>
       <div class="table-scroll"><table id="resultsTable"></table></div>
       <p class="row-count" id="rowCount"></p>
     </div>
@@ -366,7 +398,11 @@
 
 </div>
 
+<script src="config.js"></script>
 <script>
+// API base URL: empty = same origin (local dev, backend serves this page).
+// On Vercel, build.mjs writes config.js with the Render backend URL.
+const API_BASE = String(window.QUERYPILOT_API_BASE || '').replace(/\/+$/, '');
 // Fixture mode only answers its exact deterministic questions; live mode gets
 // open-ended examples that are deliberately not in the evaluation set.
 const FIXTURE_EXAMPLES = [
@@ -401,7 +437,7 @@ renderExamples();
 async function loadSchema() {
   const hint = document.getElementById('modeHint');
   try {
-    const res = await fetch('/v1/schema');
+    const res = await fetch(API_BASE + '/v1/schema');
     if (!res.ok) throw new Error('schema unavailable');
     const data = await res.json();
     const live = data.execution_mode === 'llm';
@@ -463,6 +499,108 @@ function renderTable(columns, rows) {
   table.appendChild(tbody);
 }
 
+let lastResult = null;
+
+// ---- Chart: horizontal bars for "label + number" results ---------------------
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAX_CHART_ROWS = 25;
+
+function isNumber(v) { return typeof v === 'number' && Number.isFinite(v); }
+
+// Returns {labelCols, valueCol} when the result reads as one category per row
+// with one non-negative measure; otherwise null (the table stays the only view).
+function pickChart(columns, rows) {
+  if (rows.length < 2 || rows.length > MAX_CHART_ROWS) return null;
+  const numeric = columns.filter(c => rows.every(r => r[c] === null || isNumber(r[c])) && rows.some(r => isNumber(r[c])));
+  const measures = numeric.filter(c => !/(^|_)id$/i.test(c));
+  const labels = columns.filter(c => !numeric.includes(c));
+  if (!measures.length || !labels.length) return null;
+  const valueCol = measures[measures.length - 1];
+  if (rows.some(r => isNumber(r[valueCol]) && r[valueCol] < 0)) return null;
+  return {labelCols: labels.slice(0, 2), valueCol};
+}
+
+function formatNumber(v) {
+  return Number.isInteger(v) ? v.toLocaleString() : v.toLocaleString(undefined, {maximumFractionDigits: 2});
+}
+
+function svgEl(name, attrs) {
+  const el = document.createElementNS(SVG_NS, name);
+  Object.entries(attrs || {}).forEach(([k, v]) => el.setAttribute(k, v));
+  return el;
+}
+
+function renderChart(columns, rows) {
+  const card = document.getElementById('chartCard');
+  const host = document.getElementById('chart');
+  host.replaceChildren();
+  const pick = pickChart(columns, rows);
+  if (!pick) { card.classList.remove('visible'); return; }
+
+  const data = rows.map(r => ({
+    label: pick.labelCols.map(c => r[c] ?? '—').join(' ').slice(0, 40),
+    value: isNumber(r[pick.valueCol]) ? r[pick.valueCol] : 0,
+  }));
+  const max = Math.max(...data.map(d => d.value)) || 1;
+  const width = 820, labelW = 230, valueW = 80, band = 28, barH = 18, top = 4;
+  const plotW = width - labelW - valueW;
+  const height = top + data.length * band + 4;
+  const svg = svgEl('svg', {viewBox: `0 0 ${width} ${height}`, role: 'img',
+    'aria-label': `${pick.valueCol} by ${pick.labelCols.join(' ')}, ${data.length} bars. Full values are in the results table.`});
+  svg.appendChild(svgEl('line', {class: 'axis', x1: labelW, x2: labelW, y1: 0, y2: height}));
+
+  data.forEach((d, i) => {
+    const y = top + i * band;
+    const w = Math.max(d.value > 0 ? 2 : 0, (d.value / max) * plotW);
+    const label = svgEl('text', {x: labelW - 10, y: y + barH / 2 + 4, 'text-anchor': 'end'});
+    label.textContent = d.label;
+    // Full-row hit target (bigger than the mark) carries the tooltip and focus.
+    const hit = svgEl('rect', {class: 'hit', x: 0, y: y - (band - barH) / 2, width, height: band, tabindex: 0});
+    const tip = svgEl('title');
+    tip.textContent = `${d.label}: ${formatNumber(d.value)} (${pick.valueCol})`;
+    hit.appendChild(tip);
+    // Square at the baseline, 4px rounded at the data end.
+    const r = Math.min(4, w / 2, barH / 2);
+    const bar = svgEl('path', {class: 'bar', d: `M${labelW},${y} h${w - r} a${r},${r} 0 0 1 ${r},${r} v${barH - 2 * r} a${r},${r} 0 0 1 ${-r},${r} h${-(w - r)} Z`});
+    const value = svgEl('text', {class: 'value', x: labelW + w + 6, y: y + barH / 2 + 4});
+    value.textContent = formatNumber(d.value);
+    svg.append(label, hit, bar, value);
+  });
+  host.appendChild(svg);
+  document.getElementById('chartTitle').textContent = `Chart · ${pick.valueCol} by ${pick.labelCols.join(' ')}`;
+  card.classList.add('visible');
+}
+
+// ---- Export ------------------------------------------------------------------
+function toCsv(columns, rows) {
+  const cell = v => {
+    if (v === null || v === undefined) return '';
+    let text = String(v);
+    // Neutralise spreadsheet formula injection from database values.
+    if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+    return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  };
+  return [columns.map(cell).join(','), ...rows.map(r => columns.map(c => cell(r[c])).join(','))].join('\r\n');
+}
+
+document.getElementById('csvBtn').addEventListener('click', () => {
+  if (!lastResult) return;
+  const blob = new Blob(['\ufeff' + toCsv(lastResult.columns, lastResult.rows)], {type: 'text/csv;charset=utf-8'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'querypilot-results.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+document.getElementById('copySqlBtn').addEventListener('click', async () => {
+  if (!lastResult) return;
+  const btn = document.getElementById('copySqlBtn');
+  try { await navigator.clipboard.writeText(lastResult.sql); btn.textContent = 'Copied'; }
+  catch (e) { btn.textContent = 'Copy failed'; }
+  setTimeout(() => { btn.textContent = 'Copy SQL'; }, 1500);
+});
+
 function showError(kind, title, message) {
   document.getElementById('results').classList.remove('visible');
   const area = document.getElementById('errorArea');
@@ -496,7 +634,7 @@ async function askQuestion() {
   clearError();
 
   try {
-    const res = await fetch('/v1/query', {
+    const res = await fetch(API_BASE + '/v1/query', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({question: question})
@@ -560,7 +698,9 @@ async function askQuestion() {
     meta.textContent = data.duration_ms + ' ms · request ' + data.request_id + (data.model ? ' · ' + data.model : '');
     assumptionsEl.appendChild(meta);
 
+    lastResult = {sql: data.sql, columns: data.columns, rows: data.rows};
     renderTable(data.columns, data.rows);
+    renderChart(data.columns, data.rows);
     document.getElementById('rowCount').textContent = data.rows.length + ' row' + (data.rows.length !== 1 ? 's' : '') + ' returned';
 
     document.getElementById('results').classList.add('visible');

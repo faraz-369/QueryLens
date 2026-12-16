@@ -28,6 +28,21 @@ jobs:
         run: pytest -q
       - name: Run deterministic fixture evaluation
         run: python -m eval.run_eval
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build Vercel frontend
+        working-directory: frontend
+        env:
+          QUERYPILOT_API_BASE: https://example.onrender.com
+        run: |
+          node build.mjs
+          grep -q 'https://example.onrender.com' dist/config.js
+          test -f dist/index.html
   docker:
     runs-on: ubuntu-latest
     needs: test

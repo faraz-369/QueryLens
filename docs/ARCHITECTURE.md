@@ -1,9 +1,15 @@
 # QueryPilot Architecture
 
+## Deployment shape
+
+Vercel serves the static UI (`frontend/`), Render runs the FastAPI container, and Neon
+PostgreSQL holds the data behind a read-only role (ADR 0010, `docs/DEPLOYMENT.md`). Locally,
+the API serves the UI itself and uses the bundled SQLite database.
+
 ## Request lifecycle
 
 1. FastAPI validates that the question is between 3 and 2,000 characters, and the rate limiter checks the caller's per-minute window and the global daily budget.
-2. The application discovers current database metadata for this request; the discovered table names become the validator's allowlist. Importing the API module does not require a database connection.
+2. The application reads database metadata (cached for `SQLSENSE_SCHEMA_CACHE_SECONDS`); the discovered table names become the validator's allowlist. Importing the API module does not require a database connection.
 3. The planner returns either a clarification request or a candidate SQL statement.
 4. `validate_sql` parses exactly one statement, enforces the read-only SELECT policy, rejects selected risky constructs, clamps the row limit and returns canonical SQL.
 5. The API executes that canonical SQL. The database module validates again at the execution boundary.
@@ -32,4 +38,4 @@
 
 ## Known architectural limits
 
-The current API is synchronous. Schema metadata is fetched on each request rather than cached. Rate-limit state is per process. There is no authentication, tenant model, policy engine for per-table/per-column authorization, query-cost estimator, distributed tracing or calibrated confidence model. These are explicit future design areas, not implemented features.
+The current API is synchronous. Rate-limit state is per process. There is no authentication, tenant model, policy engine for per-table/per-column authorization, query-cost estimator, distributed tracing or calibrated confidence model. These are explicit future design areas, not implemented features.
