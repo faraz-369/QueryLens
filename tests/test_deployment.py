@@ -31,3 +31,12 @@ def test_frontend_calls_configurable_api_base():
     page = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     assert 'src="config.js"' in page
     assert "API_BASE + '/v1/query'" in page and "API_BASE + '/v1/schema'" in page
+
+
+def test_bare_pytest_can_import_eval_and_scripts():
+    # CI runs `pytest`, not `python -m pytest`; without this setting the tests
+    # that import eval/ and scripts/ fail at collection on a clean checkout.
+    import tomllib
+
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "." in config["tool"]["pytest"]["ini_options"]["pythonpath"]
