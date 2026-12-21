@@ -1,6 +1,6 @@
 import pytest
 
-from sqlsense.safety.sql_guard import UnsafeSQLError, validate_sql
+from querylens.safety.sql_guard import UnsafeSQLError, validate_sql
 
 
 def test_select_gets_row_cap():

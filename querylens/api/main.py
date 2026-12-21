@@ -1,4 +1,4 @@
-"""FastAPI application for QueryPilot."""
+"""FastAPI application for QueryLens."""
 from __future__ import annotations
 
 import logging
@@ -13,14 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from sqlsense.agent.planner import PROMPT_VERSION, attempt_self_correction, model_name, plan_sql
-from sqlsense.agent.schema import format_schema_context
-from sqlsense.api import rate_limit
-from sqlsense.db import get_schema_rows, get_sql_dialect, get_table_names, run_readonly_query
-from sqlsense.safety.sql_guard import UnsafeSQLError, validate_sql
+from querylens.agent.planner import PROMPT_VERSION, attempt_self_correction, model_name, plan_sql
+from querylens.agent.schema import format_schema_context
+from querylens.api import rate_limit
+from querylens.db import get_schema_rows, get_sql_dialect, get_table_names, run_readonly_query
+from querylens.safety.sql_guard import UnsafeSQLError, validate_sql
 
-logger = logging.getLogger("sqlsense.api")
-app = FastAPI(title="QueryPilot", version="0.4.0", description="A safety-first natural-language-to-SQL assistant")
+logger = logging.getLogger("querylens.api")
+app = FastAPI(title="QueryLens", version="0.5.0", description="A safety-first natural-language-to-SQL assistant")
 
 # The UI lives in frontend/ and is deployed separately (Vercel). For local
 # development the API also serves it when the folder is present.
@@ -28,7 +28,7 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
 
 def _cors_origins() -> list[str]:
-    raw = os.getenv("SQLSENSE_CORS_ORIGINS", "")
+    raw = os.getenv("QUERYLENS_CORS_ORIGINS", "")
     return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
 
 
@@ -76,7 +76,7 @@ def index() -> FileResponse | dict[str, str]:
     page = FRONTEND_DIR / "index.html"
     if page.exists():
         return FileResponse(page)
-    return {"service": "querypilot-api", "docs": "/docs", "health": "/healthz"}
+    return {"service": "querylens-api", "docs": "/docs", "health": "/healthz"}
 
 
 @app.get("/config.js", include_in_schema=False, response_model=None)
@@ -88,12 +88,12 @@ def frontend_config() -> FileResponse | JSONResponse:
 
 
 def _test_mode() -> bool:
-    return os.getenv("SQLSENSE_TEST_MODE") == "1"
+    return os.getenv("QUERYLENS_TEST_MODE") == "1"
 
 
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
-    return {"status": "ok", "service": "querypilot"}
+    return {"status": "ok", "service": "querylens"}
 
 
 @app.get("/readyz")
@@ -156,6 +156,12 @@ def query(payload: QueryRequest, request: Request) -> QueryResponse | JSONRespon
     try:
         plan = plan_sql(payload.question, schema_context)
     except Exception as exc:
+        if type(exc).__name__ == "RateLimitError":
+            # The free model quota is per minute: tell the user when to retry
+            # instead of reporting a generic failure.
+            logger.warning("model_rate_limited request_id=%s", request_id)
+            return JSONResponse(status_code=503, headers={"Retry-After": "20"}, content={"detail": {
+                "code": "model_busy", "retry_after_seconds": 20, "request_id": request_id}})
         logger.exception("planning_failed request_id=%s", request_id)
         raise HTTPException(status_code=502, detail={"code": "planning_failed", "request_id": request_id}) from exc
 
@@ -218,6 +224,6 @@ def query(payload: QueryRequest, request: Request) -> QueryResponse | JSONRespon
         sql=safe_sql, columns=list(rows[0].keys()) if rows else [], rows=rows, assumptions=assumptions,
         confidence=confidence, self_corrections=corrections, safety_passed=True,
         execution_mode="deterministic_fallback" if test_mode else "llm",
-        model=None if test_mode else model_name(), prompt_version=PROMPT_VERSION,
+        model=None if test_mode else (plan.get("model") or model_name()), prompt_version=PROMPT_VERSION,
         request_id=request_id, duration_ms=duration_ms,
     )

@@ -3,8 +3,8 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "querypilot"
-version = "0.4.0"
+name = "querylens"
+version = "0.5.0"
 description = "An evals-first, agentic Natural-Language-to-SQL system"
 requires-python = ">=3.11"
 dependencies = [
@@ -36,4 +36,4 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 ignore = ["E501"]
 
 [tool.setuptools.packages.find]
-include = ["sqlsense*"]
+include = ["querylens*"]

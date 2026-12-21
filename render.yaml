@@ -2,7 +2,7 @@
 # Secrets marked `sync: false` are entered in the Render dashboard, never committed.
 services:
   - type: web
-    name: querypilot-api
+    name: querylens-api
     runtime: docker
     plan: free
     # Keep the API close to the database: create the Neon project in AWS eu-central-1 (Frankfurt).
@@ -15,19 +15,23 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: SQLSENSE_CORS_ORIGINS # e.g. https://querypilot.vercel.app
+      - key: QUERYLENS_CORS_ORIGINS # e.g. https://querylens.vercel.app
         sync: false
       - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
-      - key: SQLSENSE_TEST_MODE
+        value: openai/gpt-oss-120b
+      - key: QUERYLENS_TEST_MODE
         value: "0"
-      - key: SQLSENSE_TRUST_PROXY
+      - key: QUERYLENS_TRUST_PROXY
         value: "1"
-      - key: SQLSENSE_TRUSTED_PROXY_HOPS
+      - key: QUERYLENS_TRUSTED_PROXY_HOPS
         value: "1"
-      - key: SQLSENSE_RATE_LIMIT_PER_MINUTE
+      - key: QUERYLENS_RATE_LIMIT_PER_MINUTE
         value: "10"
-      - key: SQLSENSE_DAILY_QUERY_BUDGET
-        value: "500"
-      - key: SQLSENSE_SCHEMA_CACHE_SECONDS
+      - key: GROQ_FALLBACK_MODELS
+        value: qwen/qwen3.8-27b,openai/gpt-oss-20b
+      # Groq free tier: ~100 requests/day per model, 3 models, and a question
+      # can need a correction call, so keep the shared budget below that.
+      - key: QUERYLENS_DAILY_QUERY_BUDGET
+        value: "250"
+      - key: QUERYLENS_SCHEMA_CACHE_SECONDS
         value: "300"

@@ -1,6 +1,6 @@
 """Optional PostgreSQL/Neon integration tests.
 
-Skipped unless QUERYPILOT_TEST_POSTGRES_URL points at a database loaded with
+Skipped unless QUERYLENS_TEST_POSTGRES_URL points at a database loaded with
 `python -m scripts.setup_neon` (use the read-only reader URL).
 """
 import os
@@ -8,10 +8,10 @@ import os
 import pytest
 
 from eval.golden_set import GOLDEN_SET, gold_sql_for
-from sqlsense import db
+from querylens import db
 
-PG_URL = os.getenv("QUERYPILOT_TEST_POSTGRES_URL", "")
-pytestmark = pytest.mark.skipif(not PG_URL, reason="QUERYPILOT_TEST_POSTGRES_URL not set")
+PG_URL = os.getenv("QUERYLENS_TEST_POSTGRES_URL", "")
+pytestmark = pytest.mark.skipif(not PG_URL, reason="QUERYLENS_TEST_POSTGRES_URL not set")
 ANSWERABLE = [item for item in GOLDEN_SET if item["gold_sql"]]
 
 
@@ -24,7 +24,10 @@ def _use_postgres(monkeypatch):
 def test_schema_discovery_finds_chinook():
     columns, foreign_keys = db.get_schema_rows()
     assert {"album", "artist", "track", "invoice"} <= db.get_table_names(columns)
-    assert foreign_keys
+    # Regression: information_schema hid foreign keys from the non-owner reader role.
+    assert {"table_name": "album", "column_name": "artist_id",
+            "referenced_table_name": "artist", "referenced_column_name": "artist_id"} in foreign_keys
+    assert len(foreign_keys) == 11
 
 
 def test_reader_cannot_write():

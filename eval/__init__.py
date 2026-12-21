@@ -1,1 +1,1 @@
-"""Evaluation helpers for QueryPilot."""
+"""Evaluation helpers for QueryLens."""

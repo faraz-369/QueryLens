@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.0 — 2026-12-21
+
+Renamed QueryPilot / SQLSense to **QueryLens** (package `querylens`, environment variables
+`QUERYLENS_*`). The Neon role keeps its name, `querypilot_reader`.
+
+Product
+- New interface: plain-English hero, answer summary line, safety trace (planned, validated,
+  ran read-only, answered), Chart / Table / SQL tabs, recent questions, database explorer,
+  shareable links (`?q=…&view=…`), clear refusal / clarification / busy messages, mobile layout.
+- Model fallback chain (`GROQ_FALLBACK_MODELS`) when Groq rate-limits the primary model;
+  `503 model_busy` with `Retry-After` when every model is busy. Default model `openai/gpt-oss-120b`
+  (Groq retired `llama-3.3-70b-versatile`).
+
+Fixes (each with a regression test)
+- PostgreSQL schema discovery read foreign keys from `information_schema`, which hides them from
+  the non-owner reader role; now reads `pg_constraint`.
+- `psycopg` was imported lazily and raced under concurrent first requests.
+- Evaluation counted provider errors as wrong answers; now reported separately, with an abort
+  after three in a row.
+
+Evaluation
+- Golden set v3 and scorer changes (ADR 0011): order checked only when the question asks for it,
+  ties may come in any order, numeric strings equal numbers, alternative gold answers.
+- `python -m eval.rescore` re-executes saved predictions with the current scorer.
+- First live results on Neon with `openai/gpt-oss-120b`: 53/60, holdout 27/30 (33/60 under the
+  v2 scorer, same predictions). Reports in `eval/results/`.
+- `scripts/setup_neon.py` reads the owner URL from `.env`, writes the reader URL back and clears
+  the owner URL, so no password is printed.
+
 ## 0.4.0 — 2026-12-16
 
 Deployment (Neon → Render → Vercel, ADR 0010)

@@ -1,4 +1,4 @@
-# QueryPilot Architecture
+# QueryLens Architecture
 
 ## Deployment shape
 
@@ -9,7 +9,7 @@ the API serves the UI itself and uses the bundled SQLite database.
 ## Request lifecycle
 
 1. FastAPI validates that the question is between 3 and 2,000 characters, and the rate limiter checks the caller's per-minute window and the global daily budget.
-2. The application reads database metadata (cached for `SQLSENSE_SCHEMA_CACHE_SECONDS`); the discovered table names become the validator's allowlist. Importing the API module does not require a database connection.
+2. The application reads database metadata (cached for `QUERYLENS_SCHEMA_CACHE_SECONDS`); the discovered table names become the validator's allowlist. Importing the API module does not require a database connection.
 3. The planner returns either a clarification request or a candidate SQL statement.
 4. `validate_sql` parses exactly one statement, enforces the read-only SELECT policy, rejects selected risky constructs, clamps the row limit and returns canonical SQL.
 5. The API executes that canonical SQL. The database module validates again at the execution boundary.
@@ -26,14 +26,14 @@ the API serves the UI itself and uses the bundled SQLite database.
 
 ## Important modules
 
-- `sqlsense/api/main.py`: HTTP contract, request lifecycle, correction orchestration and structured logging.
-- `sqlsense/agent/planner.py`: versioned prompts, model planning and bounded correction attempts.
-- `sqlsense/agent/fixtures.py`: exact-match deterministic plans for test mode.
-- `sqlsense/api/rate_limit.py`: per-client and daily request limits.
+- `querylens/api/main.py`: HTTP contract, request lifecycle, correction orchestration and structured logging.
+- `querylens/agent/planner.py`: versioned prompts, model planning and bounded correction attempts.
+- `querylens/agent/fixtures.py`: exact-match deterministic plans for test mode.
+- `querylens/api/rate_limit.py`: per-client and daily request limits.
 - `scripts/build_chinook_sqlite.py`: reproducible build of the bundled database.
-- `sqlsense/agent/schema.py`: formats live metadata into model context.
-- `sqlsense/safety/sql_guard.py`: SQL AST policy and canonical SQL generation.
-- `sqlsense/db.py`: metadata discovery and read-only database execution.
+- `querylens/agent/schema.py`: formats live metadata into model context.
+- `querylens/safety/sql_guard.py`: SQL AST policy and canonical SQL generation.
+- `querylens/db.py`: metadata discovery and read-only database execution.
 - `eval/`: golden questions (dev/holdout), execution-result scoring and the report runner.
 
 ## Known architectural limits

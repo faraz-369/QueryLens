@@ -1,8 +1,8 @@
 """Load Chinook into a Neon (PostgreSQL) database and create a read-only app role.
 
-Run once from your machine with the Neon *owner* connection string:
+Put the Neon *owner* connection string in .env (or the environment) as
+NEON_ADMIN_URL, then run:
 
-    $env:NEON_ADMIN_URL = "postgresql://<owner>:<password>@<host>/<db>?sslmode=require"
     python -m scripts.setup_neon            # load data (skips if tables exist) + create role
     python -m scripts.setup_neon --reset    # drop and reload the Chinook tables first
 
@@ -11,7 +11,8 @@ It then:
 2. creates (or updates) the login role ``querypilot_reader`` with SELECT-only grants,
    ``default_transaction_read_only = on`` and a 5 s ``statement_timeout``;
 3. proves the role can read but cannot write;
-4. prints the DATABASE_URL to give Render (password shown once; store it as a secret).
+4. writes the reader URL into .env as DATABASE_URL and clears NEON_ADMIN_URL there,
+   so no password is printed (pass --print-url to print the reader URL instead).
 
 The owner URL is used only by this script. The application must use the reader URL.
 """
@@ -25,7 +26,9 @@ import sys
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
-from scripts.build_chinook_sqlite import DEFAULT_SOURCE, split_statements
+from scripts.build_chinook_sqlite import DEFAULT_SOURCE, ROOT, split_statements
+
+ENV_FILE = ROOT / ".env"
 
 READER_ROLE = "querypilot_reader"
 CHINOOK_TABLES = (
@@ -52,6 +55,21 @@ def reader_url(admin_url: str, password: str, role: str = READER_ROLE) -> str:
 
 def mask(url: str) -> str:
     return re.sub(r"(://[^:/@]+:)[^@]+@", r"\1****@", url)
+
+
+def update_env_file(path: Path, updates: dict[str, str]) -> None:
+    """Set KEY=value lines in a .env file, keeping every other line as it was."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    pending = dict(updates)
+    out = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and key in pending:
+            out.append(f"{key}={pending.pop(key)}")
+        else:
+            out.append(line)
+    out.extend(f"{key}={value}" for key, value in pending.items())
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
 def load_data(conn, reset: bool) -> None:
@@ -116,12 +134,17 @@ def verify_reader(url: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reset", action="store_true", help="drop and reload the Chinook tables")
+    parser.add_argument("--print-url", action="store_true",
+                        help="print the reader URL instead of writing it into .env")
     args = parser.parse_args()
 
-    admin_url = os.getenv("NEON_ADMIN_URL", "")
+    from dotenv import load_dotenv
+
+    load_dotenv(ENV_FILE)
+    admin_url = os.getenv("NEON_ADMIN_URL", "").strip().strip('"').strip("'")
     if not admin_url.startswith(("postgres://", "postgresql://")):
-        sys.exit("Set NEON_ADMIN_URL to the Neon owner connection string (postgresql://...).")
-    password = os.getenv("QUERYPILOT_READER_PASSWORD") or secrets.token_urlsafe(24)
+        sys.exit("Put the Neon owner connection string in .env as NEON_ADMIN_URL=postgresql://... and save the file.")
+    password = os.getenv("QUERYLENS_READER_PASSWORD") or secrets.token_urlsafe(24)
 
     import psycopg
 
@@ -132,9 +155,14 @@ def main() -> None:
 
     url = reader_url(admin_url, password)
     verify_reader(url)
-    print("\nSet this as DATABASE_URL on Render (secret). It is shown only now:\n")
-    print(url)
-    print("\nTip: Neon's pooled host (with '-pooler' in the name) is recommended for the app.")
+    if args.print_url:
+        print("\nSet this as DATABASE_URL on Render (secret). It is shown only now:\n")
+        print(url)
+        return
+    # The owner credential is no longer needed locally: remove it (least privilege).
+    update_env_file(ENV_FILE, {"DATABASE_URL": url, "NEON_ADMIN_URL": ""})
+    print(f"\nReader URL saved in {ENV_FILE.name} as DATABASE_URL ({mask(url)}).")
+    print("NEON_ADMIN_URL was cleared from .env. Copy DATABASE_URL from .env into Render as a secret.")
 
 
 if __name__ == "__main__":

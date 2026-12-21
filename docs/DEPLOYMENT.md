@@ -22,28 +22,31 @@ real client address for per-visitor rate limiting.
 
 1. Create a Neon project. Pick region **AWS eu-central-1 (Frankfurt)** to match `render.yaml`.
 2. Copy the **owner** connection string (Dashboard → Connect). Use the direct (non-pooled) host for setup.
-3. From this repository:
+3. Paste it into `.env` after `NEON_ADMIN_URL=` (one line, no quotes), save, then run:
 
    ```powershell
    .\.venv\Scripts\Activate.ps1
-   $env:NEON_ADMIN_URL = "postgresql://<owner>:<password>@<host>/neondb?sslmode=require"
    python -m scripts.setup_neon
    ```
 
    The script loads Chinook (11 tables), creates `querypilot_reader` with SELECT-only grants,
-   read-only transactions and a 5 s statement timeout. It also checks that the role can read
-   but not write. At the end it prints the reader `DATABASE_URL` **once**. Running it again
-   without `QUERYPILOT_READER_PASSWORD` set rotates that password.
+   read-only transactions and a 5 s statement timeout, and checks that the role can read but
+   not write. It then writes the reader URL into `.env` as `DATABASE_URL` and **clears
+   `NEON_ADMIN_URL`**, printing no password (`--print-url` prints the URL instead). Running it
+   again without `QUERYLENS_READER_PASSWORD` set rotates the reader password.
 
 4. Optional but recommended: replace the host in the reader URL with Neon's **pooled** host
    (contains `-pooler`).
-5. Optional verification against Neon:
+5. Optional verification against Neon (`DATABASE_URL` is now the reader URL in `.env`):
 
    ```powershell
-   $env:QUERYPILOT_TEST_POSTGRES_URL = "<reader url>"
+   $env:QUERYLENS_TEST_POSTGRES_URL = "<DATABASE_URL from .env>"
    pytest -q tests/test_postgres_integration.py
-   $env:DATABASE_URL = "<reader url>"; $env:SQLSENSE_TEST_MODE = "1"; python -m eval.run_eval
+   python -m eval.run_eval
    ```
+
+   Note: tests and scripts that do not set `DATABASE_URL` themselves now use Neon, because
+   `.env` points there. Run `$env:DATABASE_URL = ""` first to use the bundled SQLite database.
 
 The owner URL is used only by the setup script. Never give it to Render.
 
@@ -54,23 +57,23 @@ The owner URL is used only by the setup script. Never give it to Render.
 2. Enter the secrets when prompted:
    - `DATABASE_URL`: the Neon reader URL from step 1.
    - `GROQ_API_KEY`: from the Groq console.
-   - `SQLSENSE_CORS_ORIGINS`: the Vercel URL from step 3, e.g. `https://querypilot.vercel.app`
+   - `QUERYLENS_CORS_ORIGINS`: the Vercel URL from step 3, e.g. `https://querylens.vercel.app`
      (comma-separate several; no trailing slash needed). You can deploy first and fill this in after step 3.
 3. After deploy, check `https://<service>.onrender.com/healthz` (process) and `/readyz` (database).
 4. Check that rate limiting tells visitors apart: requests from two different networks should
    each get their own per-minute allowance. If every visitor shares one allowance, Render's
-   proxy chain has more hops than configured. Raise `SQLSENSE_TRUSTED_PROXY_HOPS`.
+   proxy chain has more hops than configured. Raise `QUERYLENS_TRUSTED_PROXY_HOPS`.
 
 ## 3. Vercel: frontend
 
 1. **Add New → Project** → import the repository → set **Root Directory** to `frontend`.
-2. Add the environment variable `QUERYPILOT_API_BASE = https://<service>.onrender.com`.
+2. Add the environment variable `QUERYLENS_API_BASE = https://<service>.onrender.com`.
 3. Deploy. `vercel.json` runs `node build.mjs`, which refuses anything but an `https://` origin.
-4. Put the Vercel URL into Render's `SQLSENSE_CORS_ORIGINS` and redeploy the API.
+4. Put the Vercel URL into Render's `QUERYLENS_CORS_ORIGINS` and redeploy the API.
 
 ## 4. GitHub
 
-Create the repository and push. CI (`.github/workflows/quality-gate.yml`) runs lint, a database
+The code lives at <https://github.com/faraz-369/QueryLens>. CI (`.github/workflows/quality-gate.yml`) runs lint, a database
 rebuild check, the tests, the fixture evaluation, a frontend build and a container smoke test.
 
 ## Configuration reference (backend)
@@ -79,17 +82,20 @@ rebuild check, the tests, the fixture evaluation, a frontend build and a contain
 |---|---|---|
 | `DATABASE_URL` | bundled SQLite Chinook | Neon reader URL in production. |
 | `GROQ_API_KEY` | none | Required for live planning (secret). |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Groq model id. |
-| `SQLSENSE_TEST_MODE` | `0` in the image | `1` = deterministic fixtures only. |
-| `SQLSENSE_CORS_ORIGINS` | none | Browser origins allowed to call the API. |
-| `SQLSENSE_RATE_LIMIT_PER_MINUTE` | `10` | Per-visitor limit; `0` disables. |
-| `SQLSENSE_DAILY_QUERY_BUDGET` | `500` | Global daily limit; `0` disables. |
-| `SQLSENSE_TRUST_PROXY` | `1` in the image | Read the client address from `X-Forwarded-For`. |
-| `SQLSENSE_TRUSTED_PROXY_HOPS` | `1` | Trusted proxies in front of the app. |
-| `SQLSENSE_SCHEMA_CACHE_SECONDS` | `300` | Schema metadata cache; `0` disables. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Primary Groq model id (check the Groq console for current models). |
+| `GROQ_FALLBACK_MODELS` | `qwen/qwen3.8-27b,openai/gpt-oss-20b` | Tried in order when the primary is rate limited (Groq free tier: ~100 requests/day per model). Empty disables. |
+| `QUERYLENS_TEST_MODE` | `0` in the image | `1` = deterministic fixtures only. |
+| `QUERYLENS_CORS_ORIGINS` | none | Browser origins allowed to call the API. |
+| `QUERYLENS_RATE_LIMIT_PER_MINUTE` | `10` | Per-visitor limit; `0` disables. |
+| `QUERYLENS_DAILY_QUERY_BUDGET` | `500` (`250` in `render.yaml`) | Global daily limit; `0` disables. Keep it below the models' combined daily quota. |
+| `QUERYLENS_TRUST_PROXY` | `1` in the image | Read the client address from `X-Forwarded-For`. |
+| `QUERYLENS_TRUSTED_PROXY_HOPS` | `1` | Trusted proxies in front of the app. |
+| `QUERYLENS_SCHEMA_CACHE_SECONDS` | `300` | Schema metadata cache; `0` disables. |
 | `PORT` | `7860` (Render sets its own) | Listen port. |
 
 ## Before sharing the link
 
-- Run the live evaluation and put the measured numbers (with the report file) in the README.
+- The live evaluation numbers and report files are in the README and `eval/results/`.
+- Groq's free tier gives each model about 100 requests a day; one full evaluation run uses most
+  of a model's daily quota, so do not run it on the day you demo.
 - Never connect the public demo to a database with real or personal data.

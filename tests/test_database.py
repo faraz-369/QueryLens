@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from sqlsense import db
+from querylens import db
 
 
 def test_dynamic_schema_discovery_includes_unlisted_table(tmp_path, monkeypatch):
@@ -21,7 +21,7 @@ def test_query_execution_is_read_only_and_row_limited(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATABASE_URL", f"sqlite:///{database.as_posix()}")
     rows = db.run_readonly_query("SELECT name FROM artist LIMIT 10000", row_limit=1)
     assert len(rows) == 1
-    from sqlsense.safety.sql_guard import UnsafeSQLError
+    from querylens.safety.sql_guard import UnsafeSQLError
     with pytest.raises(UnsafeSQLError):
         db.run_readonly_query("DELETE FROM artist")
 
@@ -87,3 +87,13 @@ def test_postgres_values_are_json_friendly():
     assert db._json_value(Decimal("1.98")) == 1.98
     assert db._json_value(datetime(2021, 1, 1)) == "2021-01-01T00:00:00"
     assert db._json_value("x") == "x"
+
+
+def test_psycopg_is_imported_at_module_load():
+    # Regression: a lazy `import psycopg` inside _pg_connect raced under concurrent
+    # first requests and raised "ImportError: cannot import name Row".
+    import inspect
+
+    import querylens.db as db
+    assert db.psycopg.__name__ == "psycopg"
+    assert "import psycopg" not in inspect.getsource(db._pg_connect)

@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import psycopg
 from dotenv import load_dotenv
 
-from sqlsense.safety.sql_guard import validate_sql
+from querylens.safety.sql_guard import validate_sql
 
 load_dotenv()
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ DEFAULT_TIMEOUT_MS = 5_000
 DEFAULT_ROW_LIMIT = 200
 # Schema metadata changes rarely; caching it saves a round trip per request,
 # which matters on serverless Postgres such as Neon. 0 disables the cache.
-SCHEMA_CACHE_SECONDS = float(os.getenv("SQLSENSE_SCHEMA_CACHE_SECONDS", "300"))
+SCHEMA_CACHE_SECONDS = float(os.getenv("QUERYLENS_SCHEMA_CACHE_SECONDS", "300"))
 PG_CONNECT_TIMEOUT_SECONDS = 10
 
 _schema_cache: dict[str, tuple[float, tuple[list[dict[str, Any]], list[dict[str, Any]]]]] = {}
@@ -35,12 +36,13 @@ def clear_schema_cache() -> None:
 
 
 def _pg_connect(**kwargs: Any):
-    import psycopg
-
+    # psycopg is imported at module load, not here: a lazy import raced when the
+    # first two requests (e.g. /readyz and /v1/schema) arrived together and one
+    # failed with "ImportError: cannot import name Row".
     return psycopg.connect(
         DATABASE_URL,
         connect_timeout=PG_CONNECT_TIMEOUT_SECONDS,
-        application_name="querypilot",
+        application_name="querylens",
         **kwargs,
     )
 
@@ -60,7 +62,7 @@ def _sqlite_path(database_url: str) -> Path:
         raw_path = raw_path[1:]
     elif raw_path.startswith("/") and not (len(raw_path) > 2 and raw_path[2] == ":"):
         raw_path = raw_path[1:]
-    path = Path(raw_path or ".tmp_sqlsense.db")
+    path = Path(raw_path or ".tmp_querylens.db")
     if not path.is_absolute():
         path = (Path.cwd() / path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,15 +169,20 @@ def _discover_schema_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
         columns = [
             {"table_name": r[0], "column_name": r[1], "data_type": r[2]} for r in cur.fetchall()
         ]
+        # Read foreign keys from pg_constraint, not information_schema:
+        # constraint_column_usage only lists tables *owned* by the current role,
+        # so a least-privilege reader role saw no relationships at all.
         cur.execute("""
-                SELECT tc.table_name, kcu.column_name, ccu.table_name, ccu.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage kcu
-                  ON tc.constraint_name = kcu.constraint_name AND tc.constraint_schema = kcu.constraint_schema
-                JOIN information_schema.constraint_column_usage ccu
-                  ON ccu.constraint_name = tc.constraint_name AND ccu.constraint_schema = tc.constraint_schema
-                WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = current_schema()
-                ORDER BY tc.table_name, kcu.column_name
+                SELECT src.relname, src_col.attname, ref.relname, ref_col.attname
+                FROM pg_constraint con
+                JOIN pg_class src ON src.oid = con.conrelid
+                JOIN pg_namespace ns ON ns.oid = src.relnamespace
+                JOIN pg_class ref ON ref.oid = con.confrelid
+                CROSS JOIN LATERAL unnest(con.conkey, con.confkey) AS key(src_num, ref_num)
+                JOIN pg_attribute src_col ON src_col.attrelid = con.conrelid AND src_col.attnum = key.src_num
+                JOIN pg_attribute ref_col ON ref_col.attrelid = con.confrelid AND ref_col.attnum = key.ref_num
+                WHERE con.contype = 'f' AND ns.nspname = current_schema()
+                ORDER BY src.relname, src_col.attname
             """)
         foreign_keys = [
             {

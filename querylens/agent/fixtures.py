@@ -1,4 +1,4 @@
-"""Deterministic planner fixtures for SQLSENSE_TEST_MODE=1.
+"""Deterministic planner fixtures for QUERYLENS_TEST_MODE=1.
 
 These exact-match plans let tests, CI and the evaluation harness exercise the
 pipeline without a model provider. They are NOT a model and must never be

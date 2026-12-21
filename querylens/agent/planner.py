@@ -1,7 +1,7 @@
 """LLM SQL planning and bounded self-correction.
 
 Model output is untrusted: every candidate returned here must pass
-``validate_sql`` before execution. In ``SQLSENSE_TEST_MODE=1`` the planner uses
+``validate_sql`` before execution. In ``QUERYLENS_TEST_MODE=1`` the planner uses
 exact-match deterministic fixtures instead of a provider.
 """
 from __future__ import annotations
@@ -13,13 +13,18 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-from sqlsense.agent.fixtures import FALLBACK_PLANS
+from querylens.agent.fixtures import FALLBACK_PLANS
 
 load_dotenv()
 
 # Bump when the prompt text changes; recorded in every evaluation report.
 PROMPT_VERSION = "planner-v2"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+# Groq retired llama-3.3-70b-versatile (Dec 2026); override with GROQ_MODEL.
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+# Groq's free tier allows about 100 requests per day *per model*. When the primary
+# model is rate limited, the planner falls over to these (GROQ_FALLBACK_MODELS,
+# comma-separated; empty disables fallback, as the evaluation runner does).
+DEFAULT_FALLBACK_MODELS = "qwen/qwen3.8-27b,openai/gpt-oss-20b"
 
 # Few-shot examples use an unrelated retail schema on purpose. They teach the
 # output format and SQL habits without leaking evaluation questions or answers.
@@ -40,7 +45,7 @@ Q: Show the best orders.
 
 
 def _dialect_label() -> str:
-    from sqlsense.db import get_sql_dialect
+    from querylens.db import get_sql_dialect
 
     return "SQLite" if get_sql_dialect() == "sqlite" else "PostgreSQL"
 
@@ -82,7 +87,7 @@ def build_correction_prompt(question: str, schema_context: str, failed_sql: str,
 
 
 def _test_mode() -> bool:
-    return os.getenv("SQLSENSE_TEST_MODE", "") == "1"
+    return os.getenv("QUERYLENS_TEST_MODE", "") == "1"
 
 
 def model_name() -> str:
@@ -116,7 +121,19 @@ def _normalise(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _chat_json(system_prompt: str, user_message: str) -> dict[str, Any]:
+def model_chain() -> list[str]:
+    """Primary model first, then distinct fallbacks."""
+    fallbacks = os.getenv("GROQ_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS)
+    chain = [model_name(), *(m.strip() for m in fallbacks.split(","))]
+    return [m for i, m in enumerate(chain) if m and m not in chain[:i]]
+
+
+def _is_rate_limit(exc: Exception) -> bool:
+    return type(exc).__name__ == "RateLimitError"
+
+
+def _chat_json(system_prompt: str, user_message: str) -> tuple[dict[str, Any], str]:
+    """Return (parsed JSON object, model that answered)."""
     try:
         from groq import Groq
     except ImportError as exc:
@@ -124,22 +141,30 @@ def _chat_json(system_prompt: str, user_message: str) -> dict[str, Any]:
     api_key = os.getenv("GROQ_API_KEY", "")
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is not configured. Copy .env.example to .env and add your key.")
-    client = Groq(api_key=api_key, timeout=30.0, max_retries=2)
-    response = client.chat.completions.create(
-        model=model_name(),
-        temperature=0,
-        response_format={"type": "json_object"},
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_message},
-        ],
-    )
-    content = response.choices[0].message.content or "{}"
-    try:
-        payload = json.loads(content)
-    except json.JSONDecodeError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
+    client = Groq(api_key=api_key, timeout=30.0, max_retries=1)
+    chain = model_chain()
+    for index, model in enumerate(chain):
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                temperature=0,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_message},
+                ],
+            )
+        except Exception as exc:
+            if _is_rate_limit(exc) and index < len(chain) - 1:
+                continue
+            raise
+        content = response.choices[0].message.content or "{}"
+        try:
+            payload = json.loads(content)
+        except json.JSONDecodeError:
+            return {}, model
+        return (payload if isinstance(payload, dict) else {}), model
+    raise RuntimeError("no model configured")  # pragma: no cover - chain is never empty
 
 
 def plan_sql(question: str, schema_context: str) -> dict[str, Any]:
@@ -150,9 +175,10 @@ def plan_sql(question: str, schema_context: str) -> dict[str, Any]:
             return _normalise(hit)
         raise RuntimeError(
             "Question is not in the deterministic demo fixtures. Configure GROQ_API_KEY "
-            "and set SQLSENSE_TEST_MODE=0 to use live model planning."
+            "and set QUERYLENS_TEST_MODE=0 to use live model planning."
         )
-    return _normalise(_chat_json(build_planner_prompt(schema_context), f"Q: {question}"))
+    payload, model = _chat_json(build_planner_prompt(schema_context), f"Q: {question}")
+    return {**_normalise(payload), "model": model}
 
 
 def correct_sql(question: str, schema_context: str, failed_sql: str, error_message: str) -> dict[str, Any]:
@@ -163,7 +189,8 @@ def correct_sql(question: str, schema_context: str, failed_sql: str, error_messa
             return _normalise(hit)
         raise RuntimeError("No deterministic fixture available for correction.")
     prompt = build_correction_prompt(question, schema_context, failed_sql, error_message)
-    return _normalise(_chat_json(prompt, f"Return the corrected query for: {question}"))
+    payload, model = _chat_json(prompt, f"Return the corrected query for: {question}")
+    return {**_normalise(payload), "model": model}
 
 
 def attempt_self_correction(

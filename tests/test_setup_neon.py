@@ -17,3 +17,21 @@ def test_reader_url_swaps_credentials_and_keeps_options():
 
 def test_mask_hides_password():
     assert mask("postgresql://u:topsecret@host/db") == "postgresql://u:****@host/db"
+
+
+def test_update_env_file_replaces_keys_and_keeps_other_lines(tmp_path):
+    from scripts.setup_neon import update_env_file
+    env = tmp_path / ".env"
+    env.write_text("# comment\nGROQ_API_KEY=gsk_keep\nDATABASE_URL=\nNEON_ADMIN_URL=postgresql://owner:pw@h/db\n",
+                   encoding="utf-8")
+    update_env_file(env, {"DATABASE_URL": "postgresql://reader:x@h/db", "NEON_ADMIN_URL": "", "NEW_KEY": "1"})
+    assert env.read_text(encoding="utf-8").splitlines() == [
+        "# comment", "GROQ_API_KEY=gsk_keep", "DATABASE_URL=postgresql://reader:x@h/db", "NEON_ADMIN_URL=", "NEW_KEY=1"]
+
+
+def test_update_env_file_ignores_commented_keys(tmp_path):
+    from scripts.setup_neon import update_env_file
+    env = tmp_path / ".env"
+    env.write_text("# DATABASE_URL=old\n", encoding="utf-8")
+    update_env_file(env, {"DATABASE_URL": "new"})
+    assert env.read_text(encoding="utf-8").splitlines() == ["# DATABASE_URL=old", "DATABASE_URL=new"]

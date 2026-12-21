@@ -13,7 +13,7 @@
 ## Run locally
 
 ```powershell
-$env:SQLSENSE_TEST_MODE="1"
+$env:QUERYLENS_TEST_MODE="1"
 pytest -q
 ruff check .
 ```

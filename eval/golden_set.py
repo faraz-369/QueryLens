@@ -4,12 +4,16 @@ Splits:
 - ``dev``: may be inspected while iterating on the prompt.
 - ``holdout``: must not be used to tune prompts or examples; report it separately.
 
+``order_matters`` marks questions that ask for an order ("alphabetically",
+"highest first", "in calendar order"); only those are scored on row order.
+``alternative_gold_sql`` lists equally valid readings of a question.
+
 Gold SQL is SQLite dialect. ``tests/test_golden_set.py`` checks every gold
 query runs on data/chinook.db and returns rows, so empty-equals-empty passes
 cannot inflate scores.
 """
 
-GOLDEN_SET_VERSION = "chinook-golden-v2"
+GOLDEN_SET_VERSION = "chinook-golden-v3"
 GOLD_DIALECT = "sqlite"
 
 
@@ -20,6 +24,16 @@ def gold_sql_for(item: dict, dialect: str) -> str:
     import sqlglot
 
     return sqlglot.transpile(item["gold_sql"], read=GOLD_DIALECT, write=dialect)[0]
+
+
+def alternatives_for(item: dict, dialect: str) -> list[str]:
+    """Alternative gold SQL in the target dialect."""
+    sqls = item.get("alternative_gold_sql", [])
+    if dialect == GOLD_DIALECT:
+        return list(sqls)
+    import sqlglot
+
+    return [sqlglot.transpile(sql, read=GOLD_DIALECT, write=dialect)[0] for sql in sqls]
 
 GOLDEN_SET = [
     {
@@ -289,3 +303,28 @@ GOLDEN_SET = [
     {"id": "gs_060", "split": "holdout", "category": "unanswerable",
      "question": "How many times was each track streamed on Spotify last month?", "gold_sql": ""},
 ]
+
+
+# Questions whose wording asks for an order. Rule (applied to every item, not
+# chosen from model output): "sorted", "alphabetically", "... first" or
+# "in calendar order". Other questions are scored as unordered result sets.
+ORDERED_QUESTIONS = {
+    "gs_002", "gs_023", "gs_024", "gs_032", "gs_034",
+    "gs_036", "gs_039", "gs_040", "gs_050", "gs_056",
+}
+
+# A "full name" or "name" may be one concatenated column or two columns.
+ALTERNATIVE_GOLD_SQL = {
+    "gs_014": ["SELECT i.invoice_id, c.first_name || ' ' || c.last_name AS customer_name "
+               "FROM invoice i JOIN customer c ON c.customer_id = i.customer_id ORDER BY i.invoice_id"],
+    "gs_018": ["SELECT i.invoice_id, c.first_name || ' ' || c.last_name AS customer_name, i.total "
+               "FROM invoice i JOIN customer c ON c.customer_id = i.customer_id ORDER BY i.invoice_id"],
+    "gs_029": ["SELECT e.first_name || ' ' || e.last_name AS employee_name, "
+               "m.first_name || ' ' || m.last_name AS manager_name "
+               "FROM employee e LEFT JOIN employee m ON m.employee_id = e.reports_to"],
+}
+
+for _item in GOLDEN_SET:
+    _item["order_matters"] = _item["id"] in ORDERED_QUESTIONS
+    if _item["id"] in ALTERNATIVE_GOLD_SQL:
+        _item["alternative_gold_sql"] = ALTERNATIVE_GOLD_SQL[_item["id"]]

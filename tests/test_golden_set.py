@@ -3,8 +3,8 @@ import sqlite3
 import pytest
 
 from eval.golden_set import GOLDEN_SET
-from sqlsense.agent.fixtures import FALLBACK_PLANS
-from sqlsense.db import BUNDLED_CHINOOK
+from querylens.agent.fixtures import FALLBACK_PLANS
+from querylens.db import BUNDLED_CHINOOK
 
 ANSWERABLE = [item for item in GOLDEN_SET if item["gold_sql"]]
 
@@ -43,3 +43,19 @@ def test_gold_sql_transpiles_to_postgres(item):
     pg_sql = gold_sql_for(item, "postgres")
     assert sqlglot.parse_one(pg_sql, read="postgres") is not None
     assert "strftime" not in pg_sql.lower()
+
+
+def test_order_flags_and_alternatives_are_valid():
+    import sqlite3
+
+    from eval.golden_set import ALTERNATIVE_GOLD_SQL, GOLDEN_SET, ORDERED_QUESTIONS
+    from querylens.db import BUNDLED_CHINOOK
+    ids = {item["id"] for item in GOLDEN_SET}
+    assert ids >= ORDERED_QUESTIONS and set(ALTERNATIVE_GOLD_SQL) <= ids
+    conn = sqlite3.connect(BUNDLED_CHINOOK)
+    for item in GOLDEN_SET:
+        assert isinstance(item["order_matters"], bool)
+        if item["order_matters"]:
+            assert "ORDER BY" in item["gold_sql"].upper()
+        for alt in item.get("alternative_gold_sql", []):
+            assert conn.execute(alt).fetchall()

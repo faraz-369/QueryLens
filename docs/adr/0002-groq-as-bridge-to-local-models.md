@@ -5,7 +5,7 @@
 
 ## Context
 
-QueryPilot needs a reliable planning layer for natural-language to SQL translation, but the target production architecture described by the employer is local-first. For development speed, the initial implementation used Groq as a hosted API because it provided fast responses, structured JSON output, and a low-friction path to iterate on prompts and evaluation.
+QueryLens needs a reliable planning layer for natural-language to SQL translation, but the target production architecture described by the employer is local-first. For development speed, the initial implementation used Groq as a hosted API because it provided fast responses, structured JSON output, and a low-friction path to iterate on prompts and evaluation.
 
 ## Decision
 

@@ -5,7 +5,7 @@
 
 ## Context
 
-QueryPilot must translate natural language into SQL without allowing destructive or non-deterministic behavior. The initial prototype was vulnerable to the common failure mode where a planner generates a query that is syntactically valid but unsafe to execute. In a demo setting, that risk is amplified because the system is exposed to arbitrary user prompts and executes against a live database.
+QueryLens must translate natural language into SQL without allowing destructive or non-deterministic behavior. The initial prototype was vulnerable to the common failure mode where a planner generates a query that is syntactically valid but unsafe to execute. In a demo setting, that risk is amplified because the system is exposed to arbitrary user prompts and executes against a live database.
 
 ## Decision
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlsense.db import get_schema_rows
+from querylens.db import get_schema_rows
 
 
 def get_schema_context() -> str:

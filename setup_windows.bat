@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 echo ==========================================
-echo QueryPilot - Windows setup
+echo QueryLens - Windows setup
 echo ==========================================
 where py >nul 2>nul
 if errorlevel 1 (
@@ -24,7 +24,7 @@ pip install -e ".[dev]"
 if errorlevel 1 goto failed
 if not exist ".env" copy ".env.example" ".env" >nul
 echo.
-echo Setup complete. Double-click run_sqlsense.bat to start QueryPilot.
+echo Setup complete. Double-click run_querylens.bat to start QueryLens.
 echo The default local mode uses deterministic fixtures and the bundled Chinook SQLite database.
 pause
 exit /b 0

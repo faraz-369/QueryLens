@@ -14,7 +14,7 @@
 - Validation is repeated inside the database execution function.
 - SQLite queries open the file in `mode=ro`, enable `PRAGMA query_only` and use a progress-handler deadline.
 - PostgreSQL read-only transaction and statement timeout.
-- CORS allows only origins listed in `SQLSENSE_CORS_ORIGINS` (GET/POST, `Content-Type` only).
+- CORS allows only origins listed in `QUERYLENS_CORS_ORIGINS` (GET/POST, `Content-Type` only).
 - On Neon the app connects as `querypilot_reader`: SELECT-only grants, `default_transaction_read_only = on`, 5 s role-level `statement_timeout`; the setup script verifies writes are refused (ADR 0010).
 - CSV export prefixes cells starting with `= + - @` so database values cannot run as spreadsheet formulas.
 - Per-client rate limiting and a global daily query budget on `/v1/query`; proxy headers are trusted only when configured.

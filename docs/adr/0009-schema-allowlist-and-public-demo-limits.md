@@ -21,7 +21,7 @@ query. A public deployment additionally exposes a free-tier model quota to abuse
 - Cap `OFFSET` at 10,000.
 - SQLite queries run on a connection opened with `mode=ro`, in addition to `PRAGMA query_only`.
 - `/v1/query` has a per-client sliding-window limit and a global daily budget, both
-  configurable. `X-Forwarded-For` is trusted only with `SQLSENSE_TRUST_PROXY=1`, and then
+  configurable. `X-Forwarded-For` is trusted only with `QUERYLENS_TRUST_PROXY=1`, and then
   only its right-most (proxy-observed) entry.
 
 ## Consequences

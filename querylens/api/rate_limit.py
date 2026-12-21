@@ -1,8 +1,8 @@
 """In-process rate limiting for the public demo.
 
 Two limits protect a free-tier model quota:
-- a per-client sliding window (``SQLSENSE_RATE_LIMIT_PER_MINUTE``, default 10);
-- a global daily budget of query requests (``SQLSENSE_DAILY_QUERY_BUDGET``, default 500).
+- a per-client sliding window (``QUERYLENS_RATE_LIMIT_PER_MINUTE``, default 10);
+- a global daily budget of query requests (``QUERYLENS_DAILY_QUERY_BUDGET``, default 500).
 
 State is per process and resets on restart. That is adequate for a single
 small instance; a multi-instance deployment would need a shared store.
@@ -67,13 +67,13 @@ def client_id(request: Request) -> str:
     """Identify the caller. X-Forwarded-For is trusted only behind a known proxy.
 
     Each trusted proxy appends the address it saw, so with N trusted hops
-    (``SQLSENSE_TRUSTED_PROXY_HOPS``, default 1) the client is the N-th entry
+    (``QUERYLENS_TRUSTED_PROXY_HOPS``, default 1) the client is the N-th entry
     from the right. Entries further left are client-supplied and can be spoofed.
     """
-    if os.getenv("SQLSENSE_TRUST_PROXY", "") == "1":
+    if os.getenv("QUERYLENS_TRUST_PROXY", "") == "1":
         forwarded = request.headers.get("x-forwarded-for", "")
         entries = [part.strip() for part in forwarded.split(",") if part.strip()]
-        hops = max(1, _env_int("SQLSENSE_TRUSTED_PROXY_HOPS", 1))
+        hops = max(1, _env_int("QUERYLENS_TRUSTED_PROXY_HOPS", 1))
         if entries:
             return entries[-min(hops, len(entries))]
     return request.client.host if request.client else "unknown"
@@ -81,6 +81,6 @@ def client_id(request: Request) -> str:
 
 def from_env() -> RateLimiter:
     return RateLimiter(
-        per_minute=_env_int("SQLSENSE_RATE_LIMIT_PER_MINUTE", 10),
-        daily_budget=_env_int("SQLSENSE_DAILY_QUERY_BUDGET", 500),
+        per_minute=_env_int("QUERYLENS_RATE_LIMIT_PER_MINUTE", 10),
+        daily_budget=_env_int("QUERYLENS_DAILY_QUERY_BUDGET", 500),
     )

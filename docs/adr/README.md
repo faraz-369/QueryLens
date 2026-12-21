@@ -10,3 +10,4 @@
 - [0008 — Holdout evaluation on the full dataset with a leak-free prompt](0008-holdout-evaluation-and-real-dataset.md)
 - [0009 — Schema allowlist, wider SQL policy and public-demo limits](0009-schema-allowlist-and-public-demo-limits.md)
 - [0010 — Split deployment on Neon, Render and Vercel](0010-split-deployment-neon-render-vercel.md)
+- [0011 — Score row order only when asked, and allow ties](0011-order-intent-and-tie-aware-scoring.md)

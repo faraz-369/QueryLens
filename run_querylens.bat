@@ -9,6 +9,6 @@ if not exist ".venv\Scripts\activate.bat" (
 call ".venv\Scripts\activate.bat"
 if not exist ".env" copy ".env.example" ".env" >nul
 set DATABASE_URL=
-uvicorn sqlsense.api.main:app --host 127.0.0.1 --port 8000
-echo QueryPilot stopped.
+uvicorn querylens.api.main:app --host 127.0.0.1 --port 8000
+echo QueryLens stopped.
 pause

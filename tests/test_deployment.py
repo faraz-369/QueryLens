@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_backend_entrypoint_is_a_fastapi_app():
-    from sqlsense.api.main import app
+    from querylens.api.main import app
 
     assert isinstance(app, FastAPI)
 
@@ -21,7 +21,7 @@ def test_vercel_frontend_config_builds_static_site():
 
 def test_render_blueprint_keeps_secrets_out_of_git():
     text = (ROOT / "render.yaml").read_text(encoding="utf-8")
-    for secret in ("DATABASE_URL", "GROQ_API_KEY", "SQLSENSE_CORS_ORIGINS"):
+    for secret in ("DATABASE_URL", "GROQ_API_KEY", "QUERYLENS_CORS_ORIGINS"):
         block = text.split(f"key: {secret}", 1)[1].splitlines()[1]
         assert "sync: false" in block, secret
     assert "healthCheckPath: /healthz" in text

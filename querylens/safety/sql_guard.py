@@ -12,7 +12,7 @@ from sqlglot import exp
 
 
 class UnsafeSQLError(ValueError):
-    """Raised when a statement violates QueryPilot's read-only query policy."""
+    """Raised when a statement violates QueryLens's read-only query policy."""
 
 
 DEFAULT_ROW_LIMIT = 200

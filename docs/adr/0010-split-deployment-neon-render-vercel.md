@@ -18,12 +18,12 @@ the per-process rate limiter, and the bundled SQLite file is not a real producti
   the database. Schema metadata is cached (default 300 s) to avoid a metadata round trip per
   request against serverless Postgres.
 - **Vercel** serves `frontend/` as a static site. `build.mjs` writes `config.js` with the
-  backend origin (https only). The API allows only the configured `SQLSENSE_CORS_ORIGINS`.
+  backend origin (https only). The API allows only the configured `QUERYLENS_CORS_ORIGINS`.
 - The browser calls Render directly rather than through a Vercel rewrite, so the backend can
-  identify visitors for rate limiting. `SQLSENSE_TRUSTED_PROXY_HOPS` sets how many proxy
+  identify visitors for rate limiting. `QUERYLENS_TRUSTED_PROXY_HOPS` sets how many proxy
   entries to skip in `X-Forwarded-For`.
 - Gold SQL stays SQLite-authored and is transpiled to PostgreSQL with SQLGlot for evaluation
-  on Neon. Optional integration tests run when `QUERYPILOT_TEST_POSTGRES_URL` is set.
+  on Neon. Optional integration tests run when `QUERYLENS_TEST_POSTGRES_URL` is set.
 - The bundled SQLite database stays the zero-setup local default and the CI database.
 
 ## Consequences

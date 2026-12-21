@@ -2,7 +2,7 @@
 
 ## Current benchmark
 
-`chinook-golden-v2`: 60 hand-written questions over the full bundled Chinook database
+`chinook-golden-v3`: 60 hand-written questions over the full bundled Chinook database
 (`data/chinook.db`), in two splits (ADR 0008):
 
 - `dev` (30): may be read while improving the prompt.
@@ -25,8 +25,8 @@ python -m eval.run_eval --delay 2.5        # pause between calls to respect free
 
 ## Modes
 
-- `deterministic_fixture_coverage`: `SQLSENSE_TEST_MODE=1`. The planner returns exact pre-authored plans for exact fixture questions. This mode checks deterministic plumbing and is **not LLM accuracy**.
-- `live_model`: `SQLSENSE_TEST_MODE=0` with a configured provider key. This runs the actual model planner. Results depend on provider/model availability and configuration.
+- `deterministic_fixture_coverage`: `QUERYLENS_TEST_MODE=1`. The planner returns exact pre-authored plans for exact fixture questions. This mode checks deterministic plumbing and is **not LLM accuracy**.
+- `live_model`: `QUERYLENS_TEST_MODE=0` with a configured provider key. This runs the actual model planner. Results depend on provider/model availability and configuration.
 
 ## Scoring
 
@@ -35,7 +35,10 @@ result values (ADR 0008):
 
 - aliases and column order are ignored; extra predicted columns are tolerated; missing columns fail;
 - numbers are normalised (int/float, 2 decimals);
-- row order is compared only when the gold query has a top-level `ORDER BY`;
+- numeric strings equal numbers (`'2021'` = `2021`), so formatted years and months compare;
+- row order is compared only for questions that ask for an order (`order_matters`), and rows
+  that tie on the gold's first `ORDER BY` key may come in any order (ADR 0011);
+- an item may list `alternative_gold_sql` for equally valid readings (one name column or two);
 - failures are categorised (`row_count_mismatch`, `missing_columns`, `order_mismatch`,
   `result_mismatch`, `predicted_sql_error`, `rejected:*`, `answered_instead_of_clarifying`,
   `unnecessary_clarification`).

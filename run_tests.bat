@@ -7,7 +7,7 @@ if not exist ".venv\Scripts\activate.bat" (
   exit /b 1
 )
 call ".venv\Scripts\activate.bat"
-set SQLSENSE_TEST_MODE=1
+set QUERYLENS_TEST_MODE=1
 set DATABASE_URL=
 pytest -q
 pause
