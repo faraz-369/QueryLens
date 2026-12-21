@@ -4,7 +4,14 @@
 
 ![QueryLens answering "Which 10 artists earned the most revenue?" with a bar chart, the safety trace and the model's assumptions](docs/screenshots/answer-chart.png)
 
-> **Live demo:** _deploying: Vercel (UI) → Render (API) → Neon (PostgreSQL) + Groq (LLM), all free tier._ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+### ▶ [Try it live: query-lens-faraz-mubeens-projects.vercel.app](https://query-lens-faraz-mubeens-projects.vercel.app)
+
+No sign-up. Ask anything about the Chinook music store (customers, invoices, artists, tracks), or try the safety test chip that asks it to delete data.
+
+> **Stack:** Vercel (UI) → Render (API, Docker) → Neon (PostgreSQL, read-only role) + Groq (LLM), all on free tiers. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+>
+> **First request may take ~50 s:** the free Render instance sleeps after 15 idle minutes. Groq's free tier allows about 100 requests a day per model, so on a busy day the app falls back to a second model, then answers "busy, try again".
+>
 > **Measured accuracy:** 53 / 60 (88%) on a 60-question golden set, **27 / 30 on the holdout split**, with `openai/gpt-oss-120b`. [How it was measured](#evaluation), including the numbers before a scorer fix.
 
 ## The problem

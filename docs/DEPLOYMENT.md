@@ -73,7 +73,7 @@ The owner URL is used only by the setup script. Never give it to Render.
 
 ## 4. GitHub
 
-The code lives at <https://github.com/faraz-369/QueryLens>. CI (`.github/workflows/quality-gate.yml`) runs lint, a database
+The code lives at <https://github.com/faraz-369/QueryLens>. The live deployment is <https://query-lens-faraz-mubeens-projects.vercel.app> (UI) and <https://querylens-3u9k.onrender.com> (API). CI (`.github/workflows/quality-gate.yml`) runs lint, a database
 rebuild check, the tests, the fixture evaluation, a frontend build and a container smoke test.
 
 ## Configuration reference (backend)
